@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Profile | CalmCards{% endblock %}
+{% block content %}
+<div class="max-w-5xl mx-auto px-4 py-12 md:py-16">
+  <h1 class="text-3xl md:text-4xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">Your profile</h1>
+  <p class="mt-2 text-neutral-700 dark:text-neutral-300">Activity and account details.</p>
+
+  <!-- Activity -->
+  <section class="mt-12">
+    <h2 class="text-lg font-medium text-neutral-800 dark:text-neutral-200">Activity</h2>
+    <p class="mt-3 text-neutral-700 dark:text-neutral-300">
+      <span class="text-neutral-900 dark:text-neutral-100 font-medium tabular-nums">{{ current_user.cards|length }}</span> cards
+      &middot;
+      <span class="text-neutral-900 dark:text-neutral-100 font-medium tabular-nums">{{ current_user.practice_sessions|length }}</span> practice sessions
+      &middot;
+      <span class="text-neutral-900 dark:text-neutral-100 font-medium tabular-nums">{{ total_practiced }}</span> cards practiced
+      &middot;
+      <span class="text-neutral-900 dark:text-neutral-100 font-medium tabular-nums">{{ days_active }}</span> days active
+    </p>
+    {% include "partials/activity_charts.html" %}
+  </section>
+
+  <div class="border-t border-neutral-200 dark:border-neutral-800 mt-10"></div>
+
+  <!-- Account Information -->
+  <section class="mt-10">
+    <h2 class="text-lg font-medium text-neutral-800 dark:text-neutral-200">Account</h2>
+    <div class="mt-4 divide-y divide-neutral-200 dark:divide-neutral-800">
+      <div class="flex items-center justify-between py-3">
+        <span class="text-sm text-neutral-700 dark:text-neutral-300">Username</span>
+        <span class="text-neutral-900 dark:text-neutral-100">{{ current_user.username }}</span>
+      </div>
+      <div class="flex items-center justify-between py-3">
+        <span class="text-sm text-neutral-700 dark:text-neutral-300">Member since</span>
+        <span class="text-neutral-900 dark:text-neutral-100">{{ current_user.created_at.strftime('%B %Y') }}</span>
+      </div>
+      <div class="flex items-center justify-between py-3">
+        <span class="text-sm text-neutral-700 dark:text-neutral-300">Last active</span>
+        <span class="text-neutral-900 dark:text-neutral-100">{{ current_user.last_login.strftime('%b %d, %Y') if current_user.last_login else 'Never' }}</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="border-t border-neutral-200 dark:border-neutral-800 mt-10"></div>
+
+  <!-- Data -->
+  <section class="mt-10">
+    <h2 class="text-lg font-medium text-neutral-800 dark:text-neutral-200">Data</h2>
+    <div class="mt-4 divide-y divide-neutral-200 dark:divide-neutral-800">
+      <div class="flex items-center justify-between py-3">
+        <span class="text-sm text-neutral-700 dark:text-neutral-300">Your cards</span>
+        <a href="{{ url_for('card.export_cards') }}" class="text-sm text-neutral-800 dark:text-neutral-200 underline underline-offset-2 hover:text-neutral-600 dark:hover:text-neutral-400 transition-colors">Export as JSON</a>
+      </div>
+    </div>
+    <p class="mt-3 text-sm text-neutral-500 dark:text-neutral-400 text-pretty">
+      Download all cards you've created as a JSON file. Includes front, back, and tags — review history is not included.
+    </p>
+  </section>
+
+  <div class="border-t border-neutral-200 dark:border-neutral-800 mt-10"></div>
+
+  <!-- Security -->
+  <section class="mt-10">
+    <h2 class="text-lg font-medium text-neutral-800 dark:text-neutral-200">Security</h2>
+    <div class="mt-4 divide-y divide-neutral-200 dark:divide-neutral-800">
+      <div class="flex items-center justify-between py-3">
+        <span class="text-sm text-neutral-700 dark:text-neutral-300">Password</span>
+        <a href="{{ url_for('auth.change_password') }}" class="text-sm text-neutral-800 dark:text-neutral-200 underline underline-offset-2 hover:text-neutral-600 dark:hover:text-neutral-400 transition-colors">Change password</a>
+      </div>
+    </div>
+    <p class="mt-3 text-sm text-neutral-500 dark:text-neutral-400 text-pretty">
+      You're using password-based authentication. You can change your password anytime.
+    </p>
+  </section>
+
+  <div class="border-t border-neutral-200 dark:border-neutral-800 mt-10"></div>
+
+  <!-- API -->
+  <section class="mt-10">
+    <h2 class="text-lg font-medium text-neutral-800 dark:text-neutral-200">API</h2>
+    {% include "partials/profile_api_key.html" %}
+  </section>
+
+  <!-- Flash Messages -->
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="mt-10 space-y-2">
+        {% for category, message in messages %}
+          <p class="text-base font-medium {% if category == 'success' %}text-green-700 dark:text-green-400{% elif category == 'warning' %}text-amber-700 dark:text-amber-400{% elif category == 'error' %}text-red-700 dark:text-red-400{% else %}text-neutral-700 dark:text-neutral-300{% endif %}">{{ message }}</p>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+</div>
+{% endblock %}

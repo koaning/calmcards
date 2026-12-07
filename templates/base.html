@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="en" class="light" x-data="{ darkMode: localStorage.getItem('darkMode') === 'true' }" x-init="$watch('darkMode', val => { localStorage.setItem('darkMode', val); document.documentElement.classList.toggle('dark', val); })" :class="{ 'dark': darkMode }">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {% if not public_site %}
+    <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    {% endif %}
+    <title>{% block title %}CalmCards{% endblock %}</title>
+    
+    <!-- Favicons -->
+    <link rel="shortcut icon" href="{{ url_for('static', filename='icons/favicon.ico') }}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='icons/favicon-32x32.png') }}">
+    <link rel="icon" type="image/png" sizes="16x16" href="{{ url_for('static', filename='icons/favicon-16x16.png') }}">
+    <link rel="icon" type="image/svg+xml" sizes="any" href="{{ url_for('static', filename='icons/icon-black.svg') }}">
+    <link rel="icon" type="image/svg+xml" sizes="any" media="(prefers-color-scheme: dark)" href="{{ url_for('static', filename='icons/icon-white.svg') }}">
+    <link rel="mask-icon" href="{{ url_for('static', filename='icons/icon-black.svg') }}" color="#111827">
+    <link rel="manifest" href="{{ url_for('static', filename='icons/site.webmanifest') }}">
+    
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Merriweather:ital,wght@0,300;0,400;0,700;1,400&family=Figtree:wght@300..900&family=DM+Sans:opsz,wght@9..40,100..1000&display=swap" rel="stylesheet">
+    <link href="https://api.fontshare.com/v2/css?f[]=satoshi@300,400,500,700,900&display=swap" rel="stylesheet">
+
+    <!-- Analytics -->
+
+    <!-- Chord -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/chord.css') }}">
+    <!-- Inline <geojson> maps -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.css">
+    <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.1/dist/maplibre-gl.js"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/geojson.css') }}">
+    <script src="{{ url_for('static', filename='js/geojson-map.js') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script defer src="{{ url_for('static', filename='js/image-drop.js') }}"></script>
+    
+    <!-- Markdown, KaTeX, Highlight.js -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <!-- DOMPurify for HTML sanitization (XSS protection) -->
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.0.8/dist/purify.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
+    <!-- highlight.js - use the full bundle from cdnjs -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+    <!-- Dynamic highlight.js theme based on dark mode -->
+    <link id="highlight-theme-light" rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/github.min.css">
+    <link id="highlight-theme-dark" rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/atom-one-dark.min.css" disabled>
+    <!-- MathJax for math rendering -->
+    <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <!-- Configure MathJax -->
+    <script>
+      window.MathJax = {
+        tex: {
+          inlineMath: [['$', '$'], ['\\(', '\\)']],
+          displayMath: [['$$', '$$'], ['\\[', '\\]']],
+          processEscapes: true
+        },
+        options: {
+          skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code'],
+          ignoreHtmlClass: 'tex2jax_ignore',
+          processHtmlClass: 'tex2jax_process'
+        }
+      };
+    </script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            fontFamily: {
+              sans: ['Calibre', 'Inter', 'system-ui', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'monospace'],
+              serif: ['Merriweather', 'serif'],
+              figtree: ['Figtree', 'sans-serif'],
+              'dm-sans': ['"DM Sans"', 'sans-serif'],
+              satoshi: ['Satoshi', 'sans-serif'],
+            },
+            colors: {
+              primary: {
+                50: '#f0f9ff',
+                100: '#e0f2fe',
+                200: '#bae6fd',
+                300: '#7dd3fc',
+                400: '#38bdf8',
+                500: '#0ea5e9',
+                600: '#0284c7',
+                700: '#0369a1',
+                800: '#075985',
+                900: '#0c4a6e',
+                950: '#082f49',
+              },
+            },
+          }
+        }
+      }
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.10/dist/htmx.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script>
+      document.addEventListener('DOMContentLoaded', (event) => {
+        // Initialize highlight.js
+        hljs.configure({
+          languages: ['javascript', 'python', 'html', 'css', 'bash', 'json']
+        });
+        
+        // Configure marked to properly handle code blocks
+        marked.setOptions({
+          langPrefix: 'language-',
+          highlight: function(code, language) {
+            if (language && hljs.getLanguage(language)) {
+              try {
+                return hljs.highlight(code, { language }).value;
+              } catch (err) {
+                console.error('Highlight.js error:', err);
+              }
+            }
+            return code; // use default escaping for code without language specification
+          }
+        });
+        
+        // Handle dark mode switching for highlight.js themes
+        function updateHighlightTheme(isDark) {
+          document.getElementById('highlight-theme-light').disabled = isDark;
+          document.getElementById('highlight-theme-dark').disabled = !isDark;
+        }
+        
+        // Initialize based on current mode
+        updateHighlightTheme(document.documentElement.classList.contains('dark'));
+        
+        // Listen for dark mode changes
+        const observer = new MutationObserver((mutations) => {
+          mutations.forEach((mutation) => {
+            if (mutation.attributeName === 'class') {
+              const isDark = document.documentElement.classList.contains('dark');
+              updateHighlightTheme(isDark);
+            }
+          });
+        });
+        
+        observer.observe(document.documentElement, { attributes: true });
+      });
+
+      window.renderCardContent = function(el, raw) {
+        if (!el) return;
+        
+        // Preview contexts need server-side preprocessing for custom widgets.
+        const isPreview = el.closest('[data-card-preview="true"]') ||
+          el.closest('[x-ref="frontPreview"]') ||
+          el.closest('[x-ref="backPreview"]');
+        
+        const renderContent = (content) => {
+          // Render markdown and sanitize with DOMPurify to prevent XSS attacks
+          const rawHtml = marked.parse(content || '');
+          el.innerHTML = DOMPurify.sanitize(rawHtml, {
+            ADD_TAGS: ['kbd', 'fret-board', 'string-note'],
+            ADD_ATTR: ['chord', 'frets', 'strings', 'barre', 'fret', 'string', 'finger', 'mute', 'open', 'value']
+          });
+
+          // First try KaTeX for faster rendering of simple math
+          try {
+            renderMathInElement(el, {
+              delimiters: [
+                {left: "$$", right: "$$", display: true},
+                {left: "$", right: "$", display: false}
+              ],
+              throwOnError: false
+            });
+          } catch (e) {
+            console.warn('KaTeX rendering failed, falling back to MathJax', e);
+          }
+          
+          // If MathJax is loaded, trigger a typeset
+          if (window.MathJax && window.MathJax.typeset) {
+            try {
+              window.MathJax.typeset([el]);
+            } catch (e) {
+              console.error('MathJax typesetting failed', e);
+            }
+          }
+          
+          // Re-run highlight.js on the rendered content
+          if (typeof hljs !== 'undefined') {
+            el.querySelectorAll('pre code').forEach(block => {
+              hljs.highlightElement(block);
+            });
+          }
+
+          // Draw inline <geojson> maps (static/js/geojson-map.js).
+          if (window.renderGeojsonMaps) window.renderGeojsonMaps(el);
+        };
+        
+        if (isPreview && raw) {
+          // For previews, use the API endpoint for preprocessing. Typing fires
+          // one request per keystroke; only the latest may paint the preview.
+          const seq = el._previewSeq = (el._previewSeq || 0) + 1;
+          fetch('/api/preprocess_markdown', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              // The app is CSRF-protected; without this the request is
+              // rejected and previews silently fall back to raw markdown.
+              'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content,
+            },
+            body: JSON.stringify({ content: raw }),
+          })
+          .then(response => {
+            if (!response.ok) throw new Error(`preprocess failed: ${response.status}`);
+            return response.json();
+          })
+          .then(data => {
+            if (seq === el._previewSeq) renderContent(data.preprocessed || '');
+          })
+          .catch(error => {
+            if (seq !== el._previewSeq) return;
+            console.error('Error preprocessing markdown:', error);
+            // Fallback to direct rendering if API call fails
+            renderContent(raw || '');
+          });
+        } else {
+          // For non-preview contexts or if API call fails, render directly
+          renderContent(raw || '');
+        }
+      };
+    </script>
+    {% block head %}{% endblock %}
+    <style>
+      /* Base styles */
+      body {
+        font-family: 'Calibre', 'Inter', system-ui, sans-serif;
+        font-size: 16px;
+        line-height: 1.5;
+        letter-spacing: -0.011em;
+      }
+      
+      /* Card styles */
+      .card {
+        border-radius: 0.5rem;
+        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+      }
+      
+      /* Markdown body styles */
+      .markdown-body {
+        font-size: 1rem;
+        line-height: 1.6;
+      }
+      
+      /* Code block styles */
+      .markdown-body pre {
+        border-radius: 0.375rem;
+        margin: 1rem 0;
+        overflow-x: auto;
+      }
+      
+      .markdown-body code {
+        font-family: 'JetBrains Mono', monospace;
+        border-radius: 0.25rem;
+      }
+      
+      /* Mobile-specific code block styles */
+      @media (max-width: 640px) {
+        .markdown-body pre code {
+          font-size: 0.8rem !important;
+        }
+        
+        .markdown-body pre {
+          max-width: 100%;
+          overflow-x: auto;
+          -webkit-overflow-scrolling: touch;
+        }
+      }
+      
+      /* Ensure code blocks have proper overflow handling */
+      pre {
+        overflow-x: auto;
+        white-space: pre;
+        word-wrap: normal;
+      }
+      
+      code {
+        white-space: pre;
+        word-break: normal;
+        overflow-wrap: normal;
+      }
+
+      /* Main content area should flex-grow to push footer down */
+      .main-content {
+        flex: 1;
+      }
+      
+      /* KaTeX dark mode support */
+      .dark .katex {
+        color: #f9fafb; /* text-gray-100 equivalent */
+      }
+      
+      .dark .katex-display {
+        color: #f9fafb;
+      }
+      
+      .dark .katex .katex-html {
+        color: #f9fafb;
+      }
+    </style>
+  </head>
+  <body class="bg-white dark:bg-neutral-950 min-h-screen text-neutral-900 dark:text-neutral-100 flex flex-col">
+    <!-- Navbar Start -->
+    {% if not hide_header_footer %}
+    <nav class="border-b border-neutral-200 dark:border-neutral-800">
+      <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between">
+        <a href="/" class="flex items-center gap-2">
+          <img x-show="!darkMode" src="{{ url_for('static', filename='icons/icon-black.svg') }}" alt="CalmCards logo" class="h-7 w-7">
+          <img x-show="darkMode" src="{{ url_for('static', filename='icons/icon-white.svg') }}" alt="CalmCards logo" class="h-7 w-7">
+          <span class="hidden sm:inline text-lg font-bold text-neutral-900 dark:text-neutral-100">CalmCards</span>
+        </a>
+        <div class="flex items-center gap-5">
+          {% set active = 'text-neutral-900 dark:text-neutral-100 underline underline-offset-4 decoration-2 decoration-green-500' %}
+          {% set inactive = 'text-neutral-900 dark:text-neutral-100 hover:text-neutral-600 dark:hover:text-neutral-400' %}
+          {% if public_site %}
+            {% set on_docs = request.endpoint in ('docs.hub', 'docs.hub_md', 'docs.topic') %}
+            <a href="/docs" class="text-sm font-semibold transition-colors {{ active if on_docs else inactive }}">Docs</a>
+            <a href="/llms.txt" class="text-sm font-semibold transition-colors {{ inactive }}">llms.txt</a>
+            <a href="https://github.com/koaning/calmcards" target="_blank" rel="noopener" class="text-sm font-semibold transition-colors {{ inactive }}">GitHub</a>
+          {% elif current_user.is_authenticated %}
+            {% set on_practice = request.endpoint == 'practice.practice_home' %}
+            {% set on_cards = request.endpoint == 'card.view_cards' %}
+            {% set on_table = on_cards and request.args.get('view') == 'table' %}
+            {% set on_profile = request.endpoint == 'auth.profile' %}
+            {% set on_docs = request.endpoint in ('docs.hub', 'docs.hub_md', 'docs.topic') %}
+            <a href="{{ url_for('practice.practice_home') }}" class="text-sm font-semibold transition-colors {{ active if on_practice else inactive }}">Practice</a>
+            <a href="{{ url_for('card.view_cards') }}" class="text-sm font-semibold transition-colors {{ active if on_cards and not on_table else inactive }}">Cards View</a>
+            <a href="{{ url_for('card.view_cards') }}?view=table" class="text-sm font-semibold transition-colors {{ active if on_table else inactive }}">Table View</a>
+          {% else %}
+            <a href="/login" class="text-sm font-semibold text-neutral-900 dark:text-neutral-100 hover:text-neutral-600 dark:hover:text-neutral-400 transition-colors">Login</a>
+          {% endif %}
+          <button @click="darkMode = !darkMode" class="p-1.5 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-800 focus:outline-none" aria-label="Toggle dark mode">
+            <svg x-show="!darkMode" xmlns="http://www.w3.org/2000/svg" class="size-4 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+            </svg>
+            <svg x-show="darkMode" xmlns="http://www.w3.org/2000/svg" class="size-4 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+            </svg>
+          </button>
+          {% if current_user.is_authenticated %}
+          <div x-data="{ menuOpen: false }" class="relative">
+            <button @click="menuOpen = !menuOpen"
+                    @click.outside="menuOpen = false"
+                    @keydown.escape.window="menuOpen = false"
+                    aria-label="Open menu"
+                    aria-haspopup="true"
+                    :aria-expanded="menuOpen"
+                    class="p-1.5 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-800 focus:outline-none">
+              <svg xmlns="http://www.w3.org/2000/svg" class="size-4 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5M3.75 17.25h16.5"/>
+              </svg>
+            </button>
+            <div x-show="menuOpen" x-cloak
+                 x-transition.opacity
+                 class="absolute right-0 mt-2 w-44 rounded-md border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 shadow-lg z-40 py-1">
+              <a href="{{ url_for('auth.profile') }}" class="block px-3 py-2 text-sm font-semibold transition-colors {{ active if on_profile else inactive }} hover:bg-neutral-100 dark:hover:bg-neutral-800">Profile</a>
+              <a href="{{ url_for('docs.hub') }}" class="block px-3 py-2 text-sm font-semibold transition-colors {{ active if on_docs else inactive }} hover:bg-neutral-100 dark:hover:bg-neutral-800">Docs</a>
+              {% if config.SINGLE_USER_ID is none %}
+              <form action="/logout" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+                <button type="submit" class="block w-full text-left px-3 py-2 text-sm font-semibold text-neutral-900 dark:text-neutral-100 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors">Logout</button>
+              </form>
+              {% endif %}
+            </div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+    </nav>
+    {% endif %}
+    <!-- Navbar End -->
+    
+    <!-- Main content area -->
+    <div class="main-content flex flex-col min-w-0">
+      <div class="mx-auto grow flex flex-col w-full min-w-0">
+        {% block content %}{% endblock %}
+      </div>
+    </div>
+    
+    {% if not public_site %}
+    <!-- Command Palette -->
+    <div x-data="commandPalette()" 
+         x-show="open" 
+         x-cloak 
+         @keydown.window="handleGlobalKeydown($event)"
+         class="fixed inset-0 z-50 overflow-y-auto"
+         style="display: none;">
+      <!-- Backdrop -->
+      <div class="fixed inset-0 bg-black/50 dark:bg-black/70" @click="close()"></div>
+      
+      <!-- Palette Container -->
+      <div class="flex min-h-full items-start justify-center p-4 pt-16">
+        <div class="relative w-full max-w-lg bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 rounded-lg shadow-xl">
+          <!-- Search Input -->
+          <div class="border-b border-neutral-200 dark:border-neutral-800">
+            <input x-ref="searchInput"
+                   x-model="query"
+                   @input="updateFilteredCommands()"
+                   @keydown="handleInputKeydown($event)"
+                   type="text"
+                   placeholder="Type a command..."
+                   class="w-full px-4 py-3 bg-transparent text-neutral-900 dark:text-neutral-100 placeholder-neutral-500 dark:placeholder-neutral-400 border-0 focus:outline-none focus:ring-0">
+          </div>
+          
+          <!-- Commands List -->
+          <div class="max-h-96 overflow-y-auto">
+            <template x-for="(command, index) in filteredCommands" :key="command.id">
+              <div :class="{
+                     'bg-neutral-100 dark:bg-neutral-800': index === selectedIndex,
+                     'bg-white dark:bg-neutral-900': index !== selectedIndex
+                   }"
+                   @click="executeCommand(command)"
+                   @mouseenter="selectedIndex = index"
+                   class="flex items-center px-4 py-3 cursor-pointer hover:bg-neutral-100 dark:hover:bg-neutral-800 border-b border-neutral-100 dark:border-neutral-800 last:border-b-0">
+                <div class="flex-1">
+                  <div class="text-sm font-medium text-neutral-900 dark:text-neutral-100" x-text="command.name"></div>
+                  <div class="text-xs text-neutral-600 dark:text-neutral-400" x-text="command.description"></div>
+                </div>
+                <div class="text-xs text-neutral-400 dark:text-neutral-500" x-text="command.shortcut"></div>
+              </div>
+            </template>
+            
+            <!-- No Results -->
+            <div x-show="filteredCommands.length === 0" class="px-4 py-6 text-center">
+              <div class="text-sm text-neutral-600 dark:text-neutral-400">No commands found</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      function commandPalette() {
+        return {
+          open: false,
+          query: '',
+          selectedIndex: 0,
+          filteredCommands: [],
+          
+          commands: [
+            {% if request.endpoint == 'practice.practice_session' %}
+            {
+              id: 'end-session',
+              name: 'End Practice Session',
+              description: 'Stop practicing and return to cards',
+              shortcut: '',
+              action: () => {
+                const endLink = document.querySelector('a[href*="end_session"]');
+                if (endLink) {
+                  window.location.href = endLink.href;
+                }
+              },
+              contexts: ['practice']
+            },
+            {% endif %}
+            {
+              id: 'cards',
+              name: 'Browse Cards',
+              description: 'View all your cards',
+              shortcut: '',
+              action: () => window.location.href = '{{ url_for("card.view_cards") }}?view=table',
+              contexts: ['all'],
+              searchOnly: {% if request.endpoint == 'practice.practice_session' %}true{% else %}false{% endif %}
+            },
+            {
+              id: 'profile',
+              name: 'Go to Profile',
+              description: 'Your activity, account, and settings',
+              shortcut: '',
+              action: () => window.location.href = '{{ url_for("auth.profile") }}',
+              contexts: ['all'],
+              searchOnly: {% if request.endpoint == 'practice.practice_session' %}true{% else %}false{% endif %}
+            },
+            {
+              id: 'add-card',
+              name: 'Add New Card',
+              description: 'Add a new flashcard',
+              shortcut: '',
+              action: () => window.location.href = '{{ url_for("card.view_cards") }}?create=1',
+              contexts: ['all'],
+              searchOnly: {% if request.endpoint == 'practice.practice_session' %}true{% else %}false{% endif %}
+            }
+          ],
+          
+          init() {
+            this.updateFilteredCommands();
+          },
+          
+          handleGlobalKeydown(event) {
+            // Open palette with Cmd+K or Ctrl+K
+            if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
+              event.preventDefault();
+              if (!this.open) {
+                this.openPalette();
+              }
+              return;
+            }
+            
+            // Close palette with Escape
+            if (event.key === 'Escape' && this.open) {
+              event.preventDefault();
+              this.close();
+              return;
+            }
+          },
+          
+          handleInputKeydown(event) {
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              this.selectedIndex = Math.min(this.selectedIndex + 1, this.filteredCommands.length - 1);
+            } else if (event.key === 'ArrowUp') {
+              event.preventDefault();
+              this.selectedIndex = Math.max(this.selectedIndex - 1, 0);
+            } else if (event.key === 'Enter') {
+              event.preventDefault();
+              if (this.filteredCommands[this.selectedIndex]) {
+                this.executeCommand(this.filteredCommands[this.selectedIndex]);
+              }
+            }
+          },
+          
+          openPalette() {
+            this.open = true;
+            this.query = '';
+            this.selectedIndex = 0;
+            this.updateFilteredCommands();
+            this.$nextTick(() => {
+              this.$refs.searchInput.focus();
+            });
+          },
+          
+          close() {
+            this.open = false;
+            this.query = '';
+            this.selectedIndex = 0;
+          },
+          
+          updateFilteredCommands() {
+            if (!this.query.trim()) {
+              // When no query, only show commands that aren't marked as searchOnly
+              this.filteredCommands = this.commands.filter(command => !command.searchOnly);
+            } else {
+              // When searching, show all matching commands
+              const query = this.query.toLowerCase();
+              this.filteredCommands = this.commands.filter(command => 
+                command.name.toLowerCase().includes(query) ||
+                command.description.toLowerCase().includes(query)
+              );
+            }
+            this.selectedIndex = 0;
+          },
+          
+          executeCommand(command) {
+            this.close();
+            command.action();
+          }
+        }
+      }
+    </script>
+    {% endif %}
+  </body>
+</html>

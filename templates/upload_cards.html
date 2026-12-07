@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Upload Cards{% endblock %}
+{% block content %}
+
+<div class="px-4 py-4 max-w-2xl mx-auto flex flex-col items-center justify-center min-h-[calc(100vh-8rem)]">
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="mb-4 w-full max-w-sm space-y-2">
+        {% for category, message in messages %}
+          <div class="border rounded-md p-3 text-sm
+            {% if category == 'error' %}border-red-300 dark:border-red-700 text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/20
+            {% elif category == 'warning' %}border-yellow-300 dark:border-yellow-700 text-yellow-700 dark:text-yellow-300 bg-yellow-50 dark:bg-yellow-900/20
+            {% elif category == 'success' %}border-green-300 dark:border-green-700 text-green-700 dark:text-green-300 bg-green-50 dark:bg-green-900/20
+            {% else %}border-zinc-950/10 dark:border-white/10 text-zinc-700 dark:text-zinc-300
+            {% endif %}" role="alert">
+            <p>{{ message }}</p>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  <div class="text-center mb-6">
+    <div class="text-6xl mb-3">&#127183;</div>
+    <h2 class="text-xl font-semibold text-zinc-900 dark:text-zinc-100 text-balance">Bring your own cards</h2>
+    <p class="text-sm text-zinc-500 dark:text-zinc-400 mt-1 text-pretty">Got a JSON file full of knowledge? Let's add it to the deck.</p>
+  </div>
+
+  <form method="post" enctype="multipart/form-data" class="w-full max-w-md">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+
+    <div class="relative mb-6">
+      <input type="file" id="cardsFile" name="file" accept="application/json,.json" required
+             class="absolute inset-0 w-full h-full opacity-0 z-10 cursor-pointer"
+             onchange="updateFileLabel(this)">
+      <div id="dropZone" class="rounded-2xl border-2 border-dashed border-amber-300 dark:border-amber-700 hover:border-green-400 dark:hover:border-green-500 bg-amber-50/50 dark:bg-amber-900/10 p-10 sm:p-14 text-center transition-colors">
+        <div class="text-3xl mb-2">&#128193;</div>
+        <p id="fileLabel" class="text-sm font-medium text-zinc-700 dark:text-zinc-300">Choose a file or drag it here</p>
+        <p id="fileSub" class="text-xs text-zinc-400 dark:text-zinc-500 mt-1.5">JSON format &middot; arrays or object wrapper</p>
+      </div>
+    </div>
+
+    <div class="flex items-center justify-center gap-3">
+      <a href="{{ url_for('card.view_cards') }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-600 border border-zinc-950/10 dark:border-white/10">
+        {{ icon('back', '4') }} Cards
+      </a>
+      <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-green-600 text-white hover:bg-green-700 dark:bg-green-700 dark:hover:bg-green-600">
+        {{ icon('upload', '4') }} Upload
+      </button>
+    </div>
+
+    <p class="mt-6 text-center">
+      <a href="{{ url_for('docs.topic', slug='import-export') }}" class="text-xs text-zinc-400 dark:text-zinc-500 hover:text-zinc-600 dark:hover:text-zinc-300 underline underline-offset-2">What JSON format do I need?</a>
+    </p>
+  </form>
+</div>
+
+<script>
+  function updateFileLabel(input) {
+    const fileLabel = document.getElementById('fileLabel');
+    const fileSub = document.getElementById('fileSub');
+    if (input.files && input.files[0]) {
+      const fileName = input.files[0].name;
+      const fileSize = (input.files[0].size / 1024).toFixed(1) + ' KB';
+      fileLabel.textContent = `${fileName} (${fileSize})`;
+      fileLabel.className = 'text-sm font-medium text-zinc-900 dark:text-zinc-100';
+      fileSub.textContent = 'Ready to upload';
+      fileSub.className = 'text-xs text-green-600 dark:text-green-400 mt-1.5';
+    }
+  }
+</script>
+{% endblock %}

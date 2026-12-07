@@ -1,0 +1,10 @@
+# Copy to config.txt (next to main.lua). Only `url` is required.
+url = https://cards.example.com
+
+# Optional: leave this out and the game pairs itself by QR code. To paste a key
+# instead, generate one on the CalmCards profile page. Treat it as a secret.
+# api_key = rc_...
+
+# Optional: comma-separated tags and the maximum deck size.
+tags =
+limit = 20

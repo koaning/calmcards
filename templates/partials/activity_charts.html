@@ -1,0 +1,121 @@
+{# Practice heatmap + weekly rating mix. Context from src.activity.build_activity_overview. #}
+{# Both charts share one grid: a day-label gutter plus one stretchy column per week, so they fill the card. #}
+{% set chart_cols = 'grid-template-columns: 28px repeat(' ~ weeks|length ~ ', minmax(0, 1fr));' %}
+<!-- Heatmap -->
+<div class="mt-6 border border-zinc-950/10 dark:border-white/10 rounded-lg p-5" x-data="{ tooltip: null }">
+  <p class="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-4">Practice activity</p>
+
+  <div class="overflow-x-auto relative">
+    <div class="min-w-[420px]">
+      <!-- Month labels -->
+      <div class="grid gap-[3px] text-xs text-zinc-400 dark:text-zinc-500" style="{{ chart_cols }}">
+        {% for col, label in month_labels %}
+        {# Labels in the last columns hug the right edge so they don't get clipped. #}
+        {% if col >= weeks|length - 2 %}
+        <div class="whitespace-nowrap text-right" style="grid-row: 1; grid-column: {{ col + 2 }} / -1;">{{ label }}</div>
+        {% else %}
+        <div class="whitespace-nowrap" style="grid-row: 1; grid-column: {{ col + 2 }};">{{ label }}</div>
+        {% endif %}
+        {% endfor %}
+      </div>
+
+      <!-- Day-of-week labels + one column per week -->
+      <div class="grid grid-flow-col grid-rows-7 gap-[3px] mt-2" style="{{ chart_cols }}">
+        {% for label in ['Mon', '', 'Wed', '', 'Fri', '', ''] %}
+        <div class="flex items-center text-xs text-zinc-400 dark:text-zinc-500">{{ label }}</div>
+        {% endfor %}
+        {% for week in weeks %}
+          {% for day in week %}
+          {% if day.is_future %}
+          <div class="aspect-square"></div>
+          {% else %}
+          <div
+            class="aspect-square rounded-sm cursor-default {% if day.level == 0 %}bg-zinc-100 dark:bg-zinc-800{% elif day.level == 1 %}bg-green-200 dark:bg-green-900{% elif day.level == 2 %}bg-green-400 dark:bg-green-700{% elif day.level == 3 %}bg-green-500 dark:bg-green-500{% elif day.level == 4 %}bg-green-700 dark:bg-green-400{% endif %}"
+            @mouseenter="const r = $event.target.getBoundingClientRect(); tooltip = { date: '{{ day.date }}', cards: {{ day.count }}, sessions: {{ day.sessions }}, x: r.left + r.width / 2, y: r.top - 8 }"
+            @mouseleave="tooltip = null"
+          ></div>
+          {% endif %}
+          {% endfor %}
+          {% for _ in range(7 - week|length) %}<div class="aspect-square"></div>{% endfor %}
+        {% endfor %}
+      </div>
+
+      <!-- Legend -->
+      <div class="flex items-center gap-1.5 mt-3 justify-end text-xs text-zinc-400 dark:text-zinc-500">
+        <span>Less</span>
+        <div class="size-[13px] rounded-sm bg-zinc-100 dark:bg-zinc-800"></div>
+        <div class="size-[13px] rounded-sm bg-green-200 dark:bg-green-900"></div>
+        <div class="size-[13px] rounded-sm bg-green-400 dark:bg-green-700"></div>
+        <div class="size-[13px] rounded-sm bg-green-500 dark:bg-green-500"></div>
+        <div class="size-[13px] rounded-sm bg-green-700 dark:bg-green-400"></div>
+        <span>More</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tooltip -->
+  <div
+    x-show="tooltip"
+    x-cloak
+    class="fixed z-50 px-3 py-2 text-xs rounded-lg shadow-lg border bg-white dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 pointer-events-none"
+    :style="tooltip ? `left: ${tooltip.x}px; top: ${tooltip.y}px; transform: translate(-50%, -100%);` : ''"
+  >
+    <p class="font-medium text-zinc-900 dark:text-zinc-100 tabular-nums" x-text="tooltip?.date"></p>
+    <p x-show="tooltip?.cards > 0" class="tabular-nums" x-text="tooltip ? tooltip.cards + ' card' + (tooltip.cards !== 1 ? 's' : '') + (tooltip.sessions > 0 ? ' across ' + tooltip.sessions + ' session' + (tooltip.sessions !== 1 ? 's' : '') : '') : ''"></p>
+    <p x-show="tooltip?.cards === 0" class="text-zinc-400 dark:text-zinc-500">No practice</p>
+  </div>
+</div>
+
+<!-- Rating distribution -->
+<div class="border border-zinc-950/10 dark:border-white/10 rounded-lg p-5 mt-6" x-data="{ ratingTip: null }">
+  <p class="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-4">Rating mix by week</p>
+
+  <div class="overflow-x-auto relative">
+    <div class="min-w-[420px]">
+      <div class="grid gap-[3px] items-end" style="{{ chart_cols }} height: 96px;">
+        {% for w in rating_weeks %}
+        <div class="flex flex-col-reverse h-full" style="grid-column: {{ loop.index + 1 }};"
+             @mouseenter="const r = $event.currentTarget.getBoundingClientRect(); ratingTip = { range: '{{ w.range }}', again: {{ w.Again }}, hard: {{ w.Hard }}, good: {{ w.Good }}, easy: {{ w.Easy }}, total: {{ w.total }}, x: r.left + r.width / 2, y: $event.target.getBoundingClientRect().top - 8 }"
+             @mouseleave="ratingTip = null">
+          {% if w.total == 0 %}
+            <div class="w-full bg-zinc-100 dark:bg-zinc-800 rounded-sm" style="height: 2px;"></div>
+          {% else %}
+            {% set bar_h = (w.total / max_week_total * 96) if max_week_total else 0 %}
+            {% if w.Again %}<div class="w-full bg-red-500 dark:bg-red-600" style="height: {{ (w.Again / w.total * bar_h) }}px;"></div>{% endif %}
+            {% if w.Hard %}<div class="w-full bg-orange-500 dark:bg-orange-600" style="height: {{ (w.Hard / w.total * bar_h) }}px;"></div>{% endif %}
+            {% if w.Good %}<div class="w-full bg-yellow-500 dark:bg-yellow-600" style="height: {{ (w.Good / w.total * bar_h) }}px;"></div>{% endif %}
+            {% if w.Easy %}<div class="w-full bg-green-500 dark:bg-green-600" style="height: {{ (w.Easy / w.total * bar_h) }}px;"></div>{% endif %}
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+
+      <!-- Legend -->
+      <div class="flex items-center gap-3 mt-3 text-xs text-zinc-500 dark:text-zinc-400" style="padding-left: 31px;">
+        <span class="flex items-center gap-1"><span class="size-[10px] rounded-sm bg-red-500 dark:bg-red-600"></span>Again</span>
+        <span class="flex items-center gap-1"><span class="size-[10px] rounded-sm bg-orange-500 dark:bg-orange-600"></span>Hard</span>
+        <span class="flex items-center gap-1"><span class="size-[10px] rounded-sm bg-yellow-500 dark:bg-yellow-600"></span>Good</span>
+        <span class="flex items-center gap-1"><span class="size-[10px] rounded-sm bg-green-500 dark:bg-green-600"></span>Easy</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tooltip -->
+  <div
+    x-show="ratingTip"
+    x-cloak
+    class="fixed z-50 px-3 py-2 text-xs rounded-lg shadow-lg border bg-white dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 pointer-events-none"
+    :style="ratingTip ? `left: ${ratingTip.x}px; top: ${ratingTip.y}px; transform: translate(-50%, -100%);` : ''"
+  >
+    <p class="font-medium text-zinc-900 dark:text-zinc-100 tabular-nums" x-text="ratingTip?.range"></p>
+    <template x-if="ratingTip && ratingTip.total > 0">
+      <div class="space-y-0.5 mt-1 tabular-nums">
+        <p x-show="ratingTip.again > 0"><span class="inline-block size-[8px] rounded-sm bg-red-500 dark:bg-red-600 mr-1"></span><span x-text="ratingTip.again + ' Again'"></span></p>
+        <p x-show="ratingTip.hard > 0"><span class="inline-block size-[8px] rounded-sm bg-orange-500 dark:bg-orange-600 mr-1"></span><span x-text="ratingTip.hard + ' Hard'"></span></p>
+        <p x-show="ratingTip.good > 0"><span class="inline-block size-[8px] rounded-sm bg-yellow-500 dark:bg-yellow-600 mr-1"></span><span x-text="ratingTip.good + ' Good'"></span></p>
+        <p x-show="ratingTip.easy > 0"><span class="inline-block size-[8px] rounded-sm bg-green-500 dark:bg-green-600 mr-1"></span><span x-text="ratingTip.easy + ' Easy'"></span></p>
+      </div>
+    </template>
+    <p x-show="ratingTip && ratingTip.total === 0" class="text-zinc-400 dark:text-zinc-500">No reviews</p>
+  </div>
+</div>

@@ -1,0 +1,31 @@
+<div class="mb-6 bg-gray-50 dark:bg-gray-700 p-4 rounded-lg">
+  <div class="grid grid-cols-2 gap-4 text-center pb-4 border-b border-gray-200 dark:border-gray-600">
+    <div>
+      <p class="text-gray-500 dark:text-gray-400 text-sm uppercase tracking-wide">Time spent</p>
+      <p class="text-3xl font-bold text-gray-800 dark:text-gray-200 mt-1">{{ stats.time_spent }}</p>
+    </div>
+    <div>
+      <p class="text-gray-500 dark:text-gray-400 text-sm uppercase tracking-wide">Cards</p>
+      <p class="text-3xl font-bold text-gray-800 dark:text-gray-200 mt-1">{{ stats.total_cards }}</p>
+    </div>
+  </div>
+
+  <div class="pt-3 grid grid-cols-4 gap-2 text-center">
+    <div>
+      <p class="text-lg font-semibold text-red-600 dark:text-red-400">{{ stats.rating_counts.Again }}</p>
+      <p class="text-xs text-gray-500 dark:text-gray-400">Again</p>
+    </div>
+    <div>
+      <p class="text-lg font-semibold text-orange-500 dark:text-orange-400">{{ stats.rating_counts.Hard }}</p>
+      <p class="text-xs text-gray-500 dark:text-gray-400">Hard</p>
+    </div>
+    <div>
+      <p class="text-lg font-semibold text-green-600 dark:text-green-400">{{ stats.rating_counts.Good }}</p>
+      <p class="text-xs text-gray-500 dark:text-gray-400">Good</p>
+    </div>
+    <div>
+      <p class="text-lg font-semibold text-blue-600 dark:text-blue-400">{{ stats.rating_counts.Easy }}</p>
+      <p class="text-xs text-gray-500 dark:text-gray-400">Easy</p>
+    </div>
+  </div>
+</div>

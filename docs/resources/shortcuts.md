@@ -1,0 +1,42 @@
+---
+title: Keyboard shortcuts
+blurb: Every shortcut, on one page.
+---
+
+# Keyboard shortcuts
+
+CalmCards is designed to be fast and keyboard-friendly.
+
+Mac users press `Cmd`; Windows and Linux users press `Ctrl`. Both work on either platform — the command palette listens for whichever you have.
+
+## Global
+
+| Action | Keys |
+| ------ | ---- |
+| Open command palette | `Cmd` / `Ctrl` + `K` |
+
+## Practice session
+
+| Action | Keys |
+| ------ | ---- |
+| Flip card | `Space` |
+| Rate: Again | `1` |
+| Rate: Hard | `2` |
+| Rate: Good | `3` |
+| Rate: Easy | `4` |
+| Edit card | `E` |
+| Flag card | `F` |
+| Close / hide card back | `Q` |
+| Exit practice | `Escape` |
+
+## Tagging & search
+
+These shortcuts apply on the [cards page](/cards), where you tag and filter your library.
+
+| Action | Keys |
+| ------ | ---- |
+| Navigate tag suggestions | `↑` / `↓` |
+| Select tag suggestion | `Enter` or `Tab` |
+| Create new tag (from draft) | `,` |
+| Remove last tag | `Backspace` |
+| Close tag dropdown | `Escape` |

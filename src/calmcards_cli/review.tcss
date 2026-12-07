@@ -1,0 +1,459 @@
+/*
+ * CalmCards terminal reviewer: every screen is an index card.
+ *
+ * Cards are solid background fills (paper) with ink text, a red header line
+ * and a blue pen for highlights. No vertical box-drawing characters are used:
+ * they break into dashes in terminals with extra line spacing, while
+ * background colour always renders as a solid block.
+ */
+
+Screen {
+    background: $background;
+    color: $foreground;
+}
+
+.key-hints {
+    dock: bottom;
+    height: 1;
+    margin: 0 2 1 2;
+    text-align: center;
+}
+
+/* The table the cards lie on --------------------------------------------- */
+
+#stage {
+    height: 1fr;
+    align: center middle;
+    padding: 1 2 0 2;
+}
+
+#table {
+    width: auto;
+    max-width: 100%;
+    height: auto;
+}
+
+/* Cards -------------------------------------------------------------------- */
+
+.card {
+    width: 58;
+    max-width: 100%;
+    height: auto;
+    padding: 1 4;
+    background: $calm-paper;
+    color: $calm-ink;
+}
+
+.card-header {
+    height: auto;
+    margin-bottom: 1;
+}
+
+.card-header-row {
+    height: 1;
+}
+
+.card-label {
+    width: 1fr;
+    height: 1;
+    color: $calm-ink;
+    text-style: bold;
+}
+
+.card-note {
+    width: auto;
+    height: 1;
+    color: $calm-muted;
+}
+
+.card-rule {
+    width: 100%;
+    height: 1;
+    color: $calm-red;
+    text-wrap: nowrap;
+    text-overflow: clip;
+}
+
+CardEdges {
+    width: 100%;
+}
+
+/* Flat buttons. Inside a card they take the paper colour. */
+
+Button.action {
+    width: auto;
+    min-width: 0;
+    height: 1;
+    padding: 0;
+    margin: 0 2;
+    background: $background;
+    color: $foreground;
+    border: none;
+    text-style: none;
+
+    &:hover {
+        background: $background;
+        text-style: bold;
+    }
+
+    &:focus {
+        background: $background;
+        text-style: bold underline;
+        background-tint: transparent;
+    }
+
+    &.-active {
+        background: $background;
+        tint: transparent;
+    }
+
+    &:disabled {
+        color: $foreground;
+        text-style: dim;
+        text-opacity: 1;
+    }
+}
+
+.card Button.action {
+    background: $calm-paper;
+    color: $calm-ink;
+
+    &:hover, &:focus, &.-active {
+        background: $calm-paper;
+        color: $calm-ink;
+    }
+
+    &.-primary {
+        color: $calm-pen;
+        text-style: bold;
+    }
+
+    &:disabled {
+        color: $calm-muted;
+        text-style: none;
+    }
+}
+
+/* The main call to action on a card: an inked label. */
+#review-more {
+    background: $calm-ink;
+    color: $calm-paper;
+    text-style: bold;
+
+    &:hover, &:focus, &.-active {
+        background: $calm-pen;
+        color: $calm-paper;
+        text-style: bold;
+    }
+
+    &:disabled {
+        background: $calm-paper;
+        color: $calm-muted;
+    }
+}
+
+/* Setup: each deck is a flashcard you flip through ----------------------- */
+
+#deck-body {
+    height: auto;
+    min-height: 7;
+    align: center middle;
+}
+
+#deck-row {
+    height: 1;
+}
+
+#deck-name {
+    width: 1fr;
+    height: 1;
+    text-align: center;
+}
+
+.deck-arrow {
+    width: 3;
+    height: 1;
+    text-align: center;
+    color: $calm-muted;
+
+    &:hover {
+        color: $calm-pen;
+        text-style: bold;
+    }
+}
+
+#ready-count {
+    width: 100%;
+    height: 1;
+    margin-top: 2;
+    text-align: center;
+}
+
+#ready-detail {
+    width: 100%;
+    height: 1;
+    text-align: center;
+    color: $calm-muted;
+}
+
+#deck-dots {
+    width: 100%;
+    height: 1;
+    text-align: center;
+}
+
+#setup-options {
+    width: 100%;
+    height: 1;
+    margin-top: 1;
+}
+
+#options-row {
+    width: auto;
+    height: 1;
+}
+
+.option-label {
+    width: auto;
+    height: 1;
+    margin-right: 1;
+    text-style: dim;
+
+    &.-spaced {
+        margin: 0 1 0 3;
+    }
+}
+
+/* Option chips lie on the table, next to the card. */
+.choice {
+    width: auto;
+    height: 1;
+    text-style: dim;
+
+    &:hover {
+        text-style: bold;
+    }
+
+    &.-selected {
+        background: $calm-pen;
+        color: $calm-paper;
+        text-style: bold;
+    }
+}
+
+#start-row {
+    width: 100%;
+    height: 1;
+    margin-top: 1;
+}
+
+#start {
+    margin: 0;
+
+    &:focus {
+        text-style: none;
+    }
+}
+
+/* Review: the flashcard ---------------------------------------------------- */
+
+#review-card {
+    padding: 1 4 2 4;
+}
+
+#card-scroll {
+    height: auto;
+    min-height: 7;
+    align: center middle;
+    background: $calm-paper;
+    scrollbar-size-vertical: 1;
+}
+
+#card-panel {
+    width: 100%;
+    height: auto;
+    background: $calm-paper;
+}
+
+Markdown {
+    height: auto;
+    margin: 0;
+    padding: 0;
+    background: $calm-paper;
+    color: $calm-ink;
+}
+
+Markdown > MarkdownParagraph:last-child,
+Markdown > MarkdownBlock:last-child {
+    margin-bottom: 0;
+}
+
+Markdown.-centered MarkdownParagraph {
+    text-align: center;
+}
+
+MarkdownBlock > .code_inline {
+    color: $calm-pen;
+    background: $calm-paper;
+    text-style: bold;
+}
+
+MarkdownBullet {
+    color: $calm-pen;
+}
+
+/* Code reads as a dark snippet pasted onto the card. */
+MarkdownFence {
+    margin: 0 0 1 0;
+    background: $calm-code-bg;
+    color: $calm-code-ink;
+
+    & > Label {
+        padding: 1 2;
+    }
+}
+
+MarkdownFence:ansi {
+    margin: 0 0 1 0;
+    background: $calm-code-bg;
+
+    & > Label {
+        padding: 1 2;
+    }
+}
+
+#question {
+    text-style: bold;
+}
+
+#divider {
+    width: 100%;
+    height: 1;
+    margin: 1 0;
+    color: $calm-muted;
+    text-wrap: nowrap;
+    text-overflow: clip;
+
+    &.-centered {
+        text-align: center;
+    }
+}
+
+#answer.-centered {
+    color: $calm-pen;
+}
+
+#review-actions {
+    width: 100%;
+    height: 2;
+    padding: 1 0 0 0;
+}
+
+#reveal:focus {
+    text-style: none;
+}
+
+#rating-buttons {
+    width: auto;
+    height: 1;
+}
+
+#rating-buttons Button {
+    margin: 0 2;
+
+    &:focus {
+        text-style: bold underline;
+    }
+}
+
+/* Quit: a small card on top ------------------------------------------------ */
+
+QuitScreen {
+    align: center middle;
+    background: $background 60%;
+}
+
+QuitScreen:ansi {
+    background: ansi_default;
+}
+
+#quit-dialog {
+    width: 52;
+}
+
+.dialog-body {
+    height: auto;
+    color: $calm-muted;
+}
+
+.dialog-actions {
+    height: 1;
+    margin-top: 2;
+    align-horizontal: right;
+}
+
+/* Complete: the last card -------------------------------------------------- */
+
+#complete-title,
+#complete-subtitle,
+#rating-summary {
+    width: 100%;
+    height: auto;
+    text-align: center;
+}
+
+#complete-title {
+    margin-top: 1;
+}
+
+#complete-subtitle {
+    margin-top: 1;
+    color: $calm-muted;
+}
+
+#rating-summary {
+    margin-top: 2;
+}
+
+.complete-actions {
+    width: 100%;
+    height: 1;
+    margin: 2 0 1 0;
+    align-horizontal: center;
+}
+
+/* Narrow terminals --------------------------------------------------------- */
+
+Screen.-compact #stage {
+    padding: 0 1;
+}
+
+Screen.-compact .card {
+    padding: 1 2;
+}
+
+Screen.-compact #review-card {
+    padding: 1 2 1 2;
+}
+
+Screen.-compact #rating-buttons Button {
+    margin: 0 1;
+}
+
+/* Short terminals: a slightly smaller card so the controls stay visible. */
+Screen.-short #stage {
+    padding-top: 0;
+}
+
+Screen.-short #deck-body {
+    min-height: 4;
+}
+
+Screen.-short #ready-count {
+    margin-top: 1;
+}
+
+Screen.-short #setup-options,
+Screen.-short #start-row {
+    margin-top: 0;
+}

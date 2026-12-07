@@ -1,0 +1,54 @@
+{# Icon macros for consistent SVG usage across the application #}
+{# All icons use Heroicons (https://heroicons.com/) #}
+
+{% macro icon(name, size='5') %}
+  {% set size_class = 'h-' ~ size ~ ' w-' ~ size %}
+
+  {% if name == 'plus' %}
+    <svg xmlns="http://www.w3.org/2000/svg" class="{{ size_class }}" viewBox="0 0 20 20" fill="currentColor">
+      <path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" />
+    </svg>
+
+  {% elif name == 'upload' %}
+    <svg xmlns="http://www.w3.org/2000/svg" class="{{ size_class }}" viewBox="0 0 20 20" fill="currentColor">
+      <path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM6.293 6.707a1 1 0 010-1.414l3-3a1 1 0 011.414 0l3 3a1 1 0 01-1.414 1.414L11 5.414V13a1 1 0 11-2 0V5.414L7.707 6.707a1 1 0 01-1.414 0z" clip-rule="evenodd" />
+    </svg>
+
+  {% elif name == 'download' %}
+    <svg xmlns="http://www.w3.org/2000/svg" class="{{ size_class }}" viewBox="0 0 20 20" fill="currentColor">
+      <path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd" />
+    </svg>
+
+  {% elif name == 'copy' or name == 'clipboard' %}
+    <svg xmlns="http://www.w3.org/2000/svg" class="{{ size_class }}" viewBox="0 0 20 20" fill="currentColor">
+      <path d="M7 3.5A1.5 1.5 0 018.5 2h5A1.5 1.5 0 0115 3.5v8a1.5 1.5 0 01-1.5 1.5h-5A1.5 1.5 0 017 11.5v-8z" />
+      <path d="M5.5 6A1.5 1.5 0 004 7.5v8A1.5 1.5 0 005.5 17h5A1.5 1.5 0 0012 15.5V15H8.5A3.5 3.5 0 015 11.5V6h.5z" />
+    </svg>
+
+  {% elif name == 'practice' or name == 'graduation-cap' %}
+    <svg xmlns="http://www.w3.org/2000/svg" class="{{ size_class }}" viewBox="0 0 20 20" fill="currentColor">
+      <path d="M10.394 2.08a1 1 0 00-.788 0l-7 3a1 1 0 000 1.84L5.25 8.051a.999.999 0 01.356-.257l4-1.714a1 1 0 11.788 1.838L7.667 9.088l1.94.831a1 1 0 00.787 0l7-3a1 1 0 000-1.838l-7-3zM3.31 9.397L5 10.12v4.102a8.969 8.969 0 00-1.05-.174 1 1 0 01-.89-.89 11.115 11.115 0 01.25-3.762zM9.3 16.573A9.026 9.026 0 007 14.935v-3.957l1.818.78a3 3 0 002.364 0l5.508-2.361a11.026 11.026 0 01.25 3.762 1 1 0 01-.89.89 8.968 8.968 0 00-5.35 2.524 1 1 0 01-1.4 0zM6 18a1 1 0 001-1v-2.065a8.935 8.935 0 00-2-.712V17a1 1 0 001 1z"/>
+    </svg>
+
+  {% elif name == 'edit' or name == 'pencil' %}
+    <svg xmlns="http://www.w3.org/2000/svg" class="{{ size_class }}" viewBox="0 0 20 20" fill="currentColor">
+      <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
+    </svg>
+
+  {% elif name == 'save' %}
+    <svg xmlns="http://www.w3.org/2000/svg" class="{{ size_class }}" viewBox="0 0 20 20" fill="currentColor">
+      <path d="M7.707 10.293a1 1 0 10-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 11.586V6h5a2 2 0 012 2v7a2 2 0 01-2 2H4a2 2 0 01-2-2V8a2 2 0 012-2h5v5.586l-1.293-1.293zM9 4a1 1 0 012 0v2H9V4z" />
+    </svg>
+
+  {% elif name == 'arrow-left' or name == 'back' %}
+    <svg xmlns="http://www.w3.org/2000/svg" class="{{ size_class }}" viewBox="0 0 20 20" fill="currentColor">
+      <path fill-rule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clip-rule="evenodd" />
+    </svg>
+
+  {% elif name == 'repeat' or name == 'add-another' %}
+    <svg xmlns="http://www.w3.org/2000/svg" class="{{ size_class }}" viewBox="0 0 20 20" fill="currentColor">
+      <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm1-11a1 1 0 10-2 0v3.586L7.707 9.293a1 1 0 00-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L11 10.586V7z" clip-rule="evenodd" />
+    </svg>
+
+  {% endif %}
+{% endmacro %}

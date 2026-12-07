@@ -1,0 +1,10 @@
+{% extends "resources/base.html" %}
+
+{% set page_title = topic.title %}
+{% set markdown_url = url_for('docs.topic', slug=topic.slug) + '.md' %}
+
+{% block resource_body %}
+<article class="prose">
+  {{ body_html | safe }}
+</article>
+{% endblock %}

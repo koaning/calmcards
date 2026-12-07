@@ -1,0 +1,6 @@
+Fonts bundled in this directory are licensed under the SIL Open Font License 1.1:
+
+- font.ttf         — Fredoka (Bold 700), Copyright 2021 The Fredoka Project Authors
+- font_regular.ttf — Fredoka (Medium 500), Copyright 2021 The Fredoka Project Authors
+
+Source: https://fonts.google.com/specimen/Fredoka

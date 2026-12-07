@@ -1,0 +1,33 @@
+{% extends "resources/base.html" %}
+
+{% set page_title = 'Docs' %}
+{% set markdown_url = url_for('docs.hub_md') %}
+
+{% block resource_body %}
+<h1 class="font-semibold tracking-tight text-4xl text-neutral-900 dark:text-neutral-100">Docs</h1>
+
+<p class="mt-6 text-lg text-neutral-700 dark:text-neutral-300 max-w-[56ch] text-pretty">
+  Everything you need to use CalmCards, write better cards, and connect your library lives here.
+</p>
+
+<p class="mt-4 text-sm text-neutral-600 dark:text-neutral-400 max-w-[64ch] text-pretty">
+  Every page has a Markdown twin &mdash; append <code class="bg-neutral-200/60 dark:bg-neutral-800 px-1 rounded font-mono text-xs">.md</code> to any docs URL (e.g. <a class="underline underline-offset-2" href="{{ url_for('docs.topic', slug='api') }}.md"><code class="bg-neutral-200/60 dark:bg-neutral-800 px-1 rounded font-mono text-xs">/docs/api.md</code></a>) to get the raw source. The same files live in the <a class="underline underline-offset-2" href="https://github.com/koaning/calmcards/tree/main/docs/resources" target="_blank" rel="noopener">GitHub repo</a> under <code class="bg-neutral-200/60 dark:bg-neutral-800 px-1 rounded font-mono text-xs">docs/resources/</code>.
+</p>
+
+<div class="mt-10 space-y-8">
+  {% for s in sections %}
+    <section>
+      <h2 class="text-xs font-medium text-neutral-400 dark:text-neutral-500 uppercase tracking-wide font-mono mb-3">{{ s.title }}</h2>
+      <div class="grid sm:grid-cols-2 gap-4">
+        {% for t in s.topics %}
+          <a href="{{ url_for('docs.topic', slug=t.slug) }}"
+             class="block p-4 rounded-lg border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 hover:border-neutral-300 dark:hover:border-neutral-700 transition-colors">
+            <h3 class="text-base font-medium text-neutral-900 dark:text-neutral-100">{{ t.title }}</h3>
+            <p class="mt-1 text-sm text-neutral-600 dark:text-neutral-400 text-pretty">{{ t.blurb }}</p>
+          </a>
+        {% endfor %}
+      </div>
+    </section>
+  {% endfor %}
+</div>
+{% endblock %}

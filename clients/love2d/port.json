@@ -1,0 +1,27 @@
+{
+  "version": 2,
+  "name": "calmcards.zip",
+  "items": [
+    "CalmCards.sh",
+    "calmcards"
+  ],
+  "items_opt": null,
+  "attr": {
+    "title": "CalmCards",
+    "desc": "Review due CalmCards from your own CalmCards server over Wi-Fi.",
+    "inst": "Requires PortMaster, Wi-Fi, and the URL of your CalmCards server in lovegame/config.txt.",
+    "genres": [
+      "education"
+    ],
+    "porter": [
+      "koaning"
+    ],
+    "image": {},
+    "rtr": true,
+    "runtime": null,
+    "reqs": [],
+    "arch": [
+      "aarch64"
+    ]
+  }
+}

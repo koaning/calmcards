@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Practice{% endblock %}
+
+{% block content %}
+
+{% set _ = get_flashed_messages() %}
+
+<script>
+  function practiceForm() {
+    const STORAGE_KEY = 'practicePrefs';
+    const DEFAULT_COUNT = {{ default_card_count }};
+
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (e) {}
+
+    const MIN_COUNT = {{ min_card_count }};
+    const MAX_COUNT = {{ max_card_count }};
+
+    const clamp = (n) => Math.max(MIN_COUNT, Math.min(MAX_COUNT, Math.round(n)));
+
+    return {
+      cards: {{ practice_cards_data|tojson }},
+      nowMs: Date.parse('{{ practice_now }}'),
+      selectedTags: Array.isArray(saved.selectedTags) ? saved.selectedTags : [],
+      cardCount: clamp(Number.isFinite(saved.cardCount) ? saved.cardCount : DEFAULT_COUNT),
+      reverseCards: saved.reverseCards === true,
+      get totalCount() {
+        return this.cards.length;
+      },
+      get filteredCards() {
+        if (this.selectedTags.length === 0) return this.cards;
+        return this.cards.filter((card) => card.tags.some((tag) => this.selectedTags.includes(tag)));
+      },
+      get dueCards() {
+        return this.filteredCards.filter((card) => this.cardBucket(card) === 'due');
+      },
+      get newCards() {
+        return this.filteredCards.filter((card) => this.cardBucket(card) === 'new');
+      },
+      get runDueCount() {
+        return Math.min(this.dueCards.length, this.cardCount);
+      },
+      get runNewCount() {
+        return Math.min(this.newCards.length, Math.max(0, this.cardCount - this.runDueCount));
+      },
+      get runCount() {
+        return this.runDueCount + this.runNewCount;
+      },
+      incCount() {
+        this.cardCount = Math.min(MAX_COUNT, this.cardCount + 1);
+      },
+      decCount() {
+        this.cardCount = Math.max(MIN_COUNT, this.cardCount - 1);
+      },
+      clampCount() {
+        const n = Number(this.cardCount);
+        this.cardCount = Number.isFinite(n) ? clamp(n) : DEFAULT_COUNT;
+      },
+      init() {
+        this.$watch('selectedTags', () => this._save());
+        this.$watch('cardCount', () => this._save());
+        this.$watch('reverseCards', () => this._save());
+      },
+      _save() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            selectedTags: this.selectedTags,
+            cardCount: this.cardCount,
+            reverseCards: this.reverseCards,
+          }));
+        } catch (e) {}
+      },
+      cardBucket(card) {
+        if (!card.next_due) return 'new';
+        return Date.parse(card.next_due) <= this.nowMs ? 'due' : 'scheduled';
+      }
+    };
+  }
+</script>
+
+<div class="px-4 py-6 sm:py-12 w-full max-w-xl mx-auto flex flex-col gap-8"
+     x-data="practiceForm()">
+
+  <div class="text-center flex flex-col items-center gap-1">
+    <span class="text-[11px] font-semibold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">Cards in this run</span>
+    <span class="text-7xl sm:text-8xl font-bold text-neutral-900 dark:text-neutral-100 tabular-nums leading-none" x-text="runCount">{{ quick_start_count }}</span>
+    <div class="mt-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-base sm:text-lg leading-7 text-neutral-600 dark:text-neutral-400">
+      <span><span class="text-neutral-900 dark:text-neutral-100 font-semibold tabular-nums">{{ due_count }}</span> due now</span>
+      <span class="text-neutral-300 dark:text-neutral-700" aria-hidden="true">&middot;</span>
+      <span><span class="text-neutral-900 dark:text-neutral-100 font-semibold tabular-nums">{{ new_count }}</span> new</span>
+      <span class="text-neutral-300 dark:text-neutral-700" aria-hidden="true">&middot;</span>
+      <span><span class="text-neutral-900 dark:text-neutral-100 font-semibold tabular-nums" x-text="totalCount">{{ total_count }}</span> total</span>
+    </div>
+  </div>
+
+  <form method="get" action="{{ url_for('practice.start_practice_session') }}"
+        @submit="$el.querySelector('input[name=tags]').value = selectedTags.join(',')"
+        class="flex flex-col gap-5 pt-6 border-t border-neutral-200 dark:border-neutral-800">
+
+    <input type="hidden" name="tags" value="">
+    <input type="hidden" name="card_count" :value="cardCount">
+    <input type="hidden" name="direction" :value="reverseCards ? 'mixed' : 'forward'">
+
+    <button type="submit"
+            {% if quick_start_count == 0 %}disabled aria-disabled="true"{% endif %}
+            :disabled="runCount === 0"
+            :aria-disabled="(runCount === 0).toString()"
+            :class="runCount === 0 ? 'bg-zinc-200 text-zinc-500 cursor-not-allowed dark:bg-zinc-800 dark:text-zinc-500' : 'bg-green-600 text-white hover:bg-green-700 dark:bg-green-700 dark:hover:bg-green-600'"
+            class="w-full inline-flex items-center justify-center gap-2 px-4 py-4 text-base font-semibold rounded-md shadow-sm {% if quick_start_count == 0 %}bg-zinc-200 text-zinc-500 cursor-not-allowed dark:bg-zinc-800 dark:text-zinc-500{% else %}bg-green-600 text-white hover:bg-green-700 dark:bg-green-700 dark:hover:bg-green-600{% endif %}">
+      {{ icon('practice', '5') }} Start flashcards
+    </button>
+
+    <label class="-mt-1 flex items-start gap-3 rounded-md border border-zinc-950/10 dark:border-white/10 px-3 py-2.5 cursor-pointer">
+      <input type="checkbox" x-model="reverseCards"
+             class="mt-0.5 size-4 rounded border-zinc-400 text-green-600 focus:ring-green-500 dark:border-zinc-600 dark:bg-zinc-900">
+      <span class="min-w-0">
+        <span class="block text-sm font-medium text-zinc-800 dark:text-zinc-100">Include reverse cards</span>
+        <span class="block text-xs text-zinc-500 dark:text-zinc-400">Some cards show the answer side first.</span>
+      </span>
+    </label>
+
+    <div>
+      <label for="card_count_input" class="block text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400 mb-1.5">Number of cards</label>
+      <div class="inline-flex items-center bg-white dark:bg-zinc-900 border border-zinc-900/30 dark:border-white/25 rounded-md shadow-sm overflow-hidden">
+        <button type="button"
+                @click="decCount()"
+                :disabled="cardCount <= {{ min_card_count }}"
+                aria-label="Decrease"
+                class="px-2.5 py-1 text-base leading-none text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 border-r border-zinc-900/20 dark:border-white/15 disabled:opacity-40 disabled:cursor-not-allowed">&minus;</button>
+        <input id="card_count_input"
+               type="number"
+               x-model.number="cardCount"
+               @change="clampCount()"
+               @blur="clampCount()"
+               min="{{ min_card_count }}" max="{{ max_card_count }}" step="1"
+               aria-label="Number of cards"
+               class="w-12 py-1 text-center font-mono text-sm tabular-nums bg-transparent text-zinc-900 dark:text-zinc-100 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none">
+        <button type="button"
+                @click="incCount()"
+                :disabled="cardCount >= {{ max_card_count }}"
+                aria-label="Increase"
+                class="px-2.5 py-1 text-base leading-none text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 border-l border-zinc-900/20 dark:border-white/15 disabled:opacity-40 disabled:cursor-not-allowed">+</button>
+      </div>
+    </div>
+
+    {% if tags %}
+    <div x-data="{
+            q: '',
+            open: false,
+            hi: 0,
+            allTags: [{% for t in tags %}'{{ t.name }}'{% if not loop.last %},{% endif %}{% endfor %}],
+            get matches() {
+              return this.allTags
+                .filter(t => !selectedTags.includes(t) && t.toLowerCase().includes(this.q.toLowerCase()))
+                .slice(0, 12);
+            },
+            commit() {
+              if (this.matches[this.hi]) {
+                selectedTags.push(this.matches[this.hi]);
+                this.q = '';
+                this.hi = 0;
+              }
+            }
+         }"
+         @click.outside="open = false"
+         class="relative">
+      <div class="flex items-baseline gap-2 mb-1.5">
+        <span class="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">Tags</span>
+        <span class="text-[10px] text-zinc-400 dark:text-zinc-500">optional</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-1 w-full bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700 rounded-md px-2 py-1.5 focus-within:border-green-500/60 focus-within:bg-white dark:focus-within:bg-zinc-900 cursor-text"
+           @click="$refs.tagInput.focus()">
+        <template x-for="tag in selectedTags" :key="tag">
+          <span class="inline-flex items-center gap-0.5 text-xs pl-2 pr-0.5 py-0.5 rounded-sm bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300">
+            <span x-text="tag"></span>
+            <button type="button"
+                    @click.stop="selectedTags = selectedTags.filter(t => t !== tag)"
+                    class="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 leading-none px-1"
+                    aria-label="Remove tag">&times;</button>
+          </span>
+        </template>
+        <input type="text" x-ref="tagInput" x-model="q"
+               @focus="open = true"
+               @input="open = true; hi = 0"
+               @keydown.down.prevent="hi = Math.min(hi+1, matches.length-1)"
+               @keydown.up.prevent="hi = Math.max(hi-1, 0)"
+               @keydown.enter.prevent="commit()"
+               @keydown="if (event.key === ',') { event.preventDefault(); commit(); }"
+               @keydown.backspace="if (!q && selectedTags.length) selectedTags.pop()"
+               placeholder="add a tag&hellip;"
+               aria-label="Add tag"
+               class="font-mono text-sm flex-1 min-w-[8ch] bg-transparent focus:outline-none placeholder-zinc-400 dark:placeholder-zinc-600">
+      </div>
+      <div x-show="open && matches.length > 0" x-cloak
+           @mousedown.prevent
+           class="absolute left-0 right-0 top-full mt-1 z-20 bg-white dark:bg-zinc-800 border border-zinc-950/10 dark:border-white/10 rounded-lg shadow-lg overflow-hidden max-h-64 overflow-y-auto">
+        <template x-for="(tag, i) in matches" :key="tag">
+          <div @click="selectedTags.push(tag); q=''; hi=0; $refs.tagInput.focus()"
+               @mouseenter="hi = i"
+               :class="i === hi ? 'bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200' : 'text-zinc-700 dark:text-zinc-200'"
+               class="px-3 py-1.5 text-sm cursor-pointer flex items-center gap-1.5">
+            <span class="text-zinc-400 dark:text-zinc-500">#</span>
+            <span x-text="tag"></span>
+          </div>
+        </template>
+      </div>
+    </div>
+    {% endif %}
+
+  </form>
+
+</div>
+
+{% endblock %}

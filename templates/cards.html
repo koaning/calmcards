@@ -1,0 +1,1479 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}My Cards{% endblock %}
+{% block content %}
+{# After base.html's <style>, as in practice: see card-content.css. #}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/card-content.css') }}">
+
+{# Consume flash messages silently — we show our own inline notifications #}
+{% set _ = get_flashed_messages() %}
+
+{% if view_mode != 'table' %}
+<div class="px-4 py-4 w-full max-w-3xl mx-auto flex flex-col items-center justify-center grow" x-data="cardDeck()" @keydown.window="handleKey($event)">
+
+  <!-- Actions (hidden when creating or editing) -->
+  <div x-show="!creating && !editing" class="flex items-center justify-center gap-2 mb-4 w-full">
+    <button @click="startPractice()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-green-600 text-white hover:bg-green-700 dark:bg-green-700 dark:hover:bg-green-600">
+      {{ icon('practice', '4') }} Practice
+    </button>
+    <button @click="startCreate()" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-600 border border-zinc-950/10 dark:border-white/10">
+      {{ icon('plus', '4') }} Add
+    </button>
+    <button @click="toggleFlaggedFilter()"
+      :class="flaggedOnly ? 'bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 border-orange-300 dark:border-orange-700' : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200 border-zinc-950/10 dark:border-white/10'"
+      class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md hover:bg-zinc-200 dark:hover:bg-zinc-600 border">
+      &#9873; Flagged
+    </button>
+    <a href="{{ url_for('card.upload_cards') }}" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-600 border border-zinc-950/10 dark:border-white/10">
+      {{ icon('upload', '4') }} Upload
+    </a>
+    <!-- Card font style switcher -->
+    <div class="hidden sm:inline-flex items-center gap-0.5 ml-auto border border-zinc-950/10 dark:border-white/10 rounded-md overflow-hidden">
+      <button @click="setCardStyle('sans')" class="px-2.5 py-1.5 text-xs font-medium transition-colors"
+        :class="cardStyle === 'sans' ? 'bg-zinc-800 text-white dark:bg-zinc-200 dark:text-zinc-900' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-600'"
+        title="Sans-serif font">Aa</button>
+      <button @click="setCardStyle('serif')" class="px-2.5 py-1.5 text-xs transition-colors" style="font-family: 'Merriweather', serif;"
+        :class="cardStyle === 'serif' ? 'bg-zinc-800 text-white dark:bg-zinc-200 dark:text-zinc-900' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-600'"
+        title="Merriweather font">Aa</button>
+    </div>
+  </div>
+
+  <!-- Search (hidden when creating or editing) -->
+  <div x-show="!creating && !editing" class="w-full">
+    {% include "partials/cards_search_bar.html" %}
+  </div>
+
+  <!-- Card deck -->
+  <div class="flex flex-col items-center justify-center w-full">
+
+    <!-- Loading state (first load only) -->
+    <template x-if="isLoading && !hasFetched">
+      <div class="w-full min-h-[320px] sm:min-h-[400px] lg:min-h-[440px] flex items-center justify-center text-zinc-400 dark:text-zinc-500">Loading cards...</div>
+    </template>
+
+    <!-- The deck (also shows when creating a new card, or when fetch completed with zero results) -->
+    <template x-if="hasFetched || creating">
+      <div class="w-full">
+        <!-- Card stack -->
+        <div class="relative w-full" :class="creating ? '' : 'min-h-[320px] sm:min-h-[400px] lg:min-h-[440px]'">
+
+          <!-- Empty state (overlays the card slot so the container stays put) -->
+          <div x-show="!creating && cards.length === 0" x-cloak
+            class="absolute inset-0 flex flex-col items-center justify-center text-center px-6 transition-opacity duration-150"
+            :class="isLoading ? 'opacity-60' : ''">
+            <div class="text-6xl mb-4">&#127183;</div>
+            <p class="text-lg text-zinc-600 dark:text-zinc-400 mb-2 text-pretty">No cards found</p>
+            <p class="text-sm text-zinc-500 dark:text-zinc-500" x-show="searchQuery">Try a different search or tag filter</p>
+            <button x-show="!searchQuery" @click="startCreate()" class="inline-flex items-center gap-1.5 mt-4 px-4 py-2 text-sm font-medium rounded-md bg-zinc-800 dark:bg-zinc-200 text-white dark:text-zinc-900 hover:bg-zinc-700 dark:hover:bg-zinc-300">
+              {{ icon('plus', '4') }} Add your first card
+            </button>
+            <p x-show="!searchQuery" class="mt-3 text-xs text-zinc-400 dark:text-zinc-500">or press <kbd class="px-1.5 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">n</kbd></p>
+          </div>
+
+          <!-- Main card (hidden when creating or when no cards) -->
+          <div x-show="!creating && cards.length > 0" class="w-full">
+            <!-- Front face -->
+            <div x-show="!flipped && !editing" @click="flip()"
+              class="w-full relative bg-white dark:bg-neutral-900 rounded-md border border-neutral-200 dark:border-neutral-800 p-5 sm:p-8 min-h-[300px] sm:min-h-[380px] lg:min-h-[420px] flex flex-col cursor-pointer transition-opacity duration-150"
+              :class="isLoading ? 'opacity-60' : ''">
+              <button @click.stop="toggleFlag()" class="absolute top-3 right-3 sm:top-4 sm:right-4 text-lg cursor-pointer" :class="currentCard.flagged ? 'text-orange-500 dark:text-orange-400' : 'text-neutral-300 dark:text-neutral-600 hover:text-neutral-400 dark:hover:text-neutral-500'" :title="currentCard.flagged ? 'Unflag' : 'Flag'">&#9873;</button>
+              <div class="text-sm font-medium text-neutral-800 dark:text-neutral-200 mb-3">Question</div>
+              <div class="grow card-text markdown-body card-content text-neutral-900 dark:text-neutral-100" :class="fontClass" x-ref="cardFront"></div>
+              <div class="mt-4 pt-3 border-t border-neutral-200 dark:border-neutral-800 flex items-center justify-between">
+                <div class="flex flex-wrap gap-1" role="list">
+                  <template x-for="tag in currentCard.tags" :key="tag">
+                    <span class="text-xs px-2 py-0.5 rounded-sm bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400" x-text="tag"></span>
+                  </template>
+                </div>
+                <div x-show="currentCard.difficulty != null" class="flex items-center gap-1.5">
+                  <span class="text-[10px] uppercase tracking-wide text-neutral-400 dark:text-neutral-500">diff</span>
+                  <div class="w-10 h-1 rounded-full bg-neutral-200 dark:bg-neutral-700 overflow-hidden">
+                    <div class="h-full bg-neutral-500 dark:bg-neutral-300" :style="`width: ${(currentCard.difficulty / 10) * 100}%`"></div>
+                  </div>
+                  <span class="text-xs font-mono text-neutral-500 dark:text-neutral-400 tabular-nums" x-text="currentCard.difficulty != null ? currentCard.difficulty.toFixed(1) : ''"></span>
+                </div>
+                <span x-show="currentCard.difficulty == null" class="text-xs px-2 py-0.5 rounded-sm bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400">New</span>
+              </div>
+            </div>
+            <!-- Back face -->
+            <div x-show="flipped"
+              class="w-full relative bg-white dark:bg-neutral-900 rounded-md border border-neutral-200 dark:border-neutral-800 p-5 sm:p-8 min-h-[300px] sm:min-h-[380px] lg:min-h-[420px] flex flex-col transition-opacity duration-150"
+              :class="isLoading ? 'opacity-60' : ''">
+              <button @click="toggleFlag()" class="absolute top-3 right-3 sm:top-4 sm:right-4 text-lg cursor-pointer" :class="currentCard.flagged ? 'text-orange-500 dark:text-orange-400' : 'text-neutral-300 dark:text-neutral-600 hover:text-neutral-400 dark:hover:text-neutral-500'" :title="currentCard.flagged ? 'Unflag' : 'Flag'">&#9873;</button>
+              <div @click="flip()" class="flex flex-col grow cursor-pointer">
+                <div class="text-sm font-medium text-neutral-800 dark:text-neutral-200 mb-3">Answer</div>
+                <div class="grow card-text markdown-body card-content text-neutral-900 dark:text-neutral-100" :class="fontClass" x-ref="cardBack"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Navigation (kept in layout when empty so the search bar doesn't shift) -->
+        <div x-show="!creating && !editing" class="flex items-center justify-center gap-4 mt-6"
+          :class="cards.length === 0 ? 'invisible' : ''">
+          <button @click="prev()" :disabled="currentIndex === 0"
+            class="p-2 rounded-lg text-zinc-500 dark:text-zinc-400"
+            :class="currentIndex === 0 ? 'opacity-30 cursor-not-allowed' : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'"
+            aria-label="Previous card">
+            <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" /></svg>
+          </button>
+          <span class="text-sm text-zinc-500 dark:text-zinc-400 tabular-nums">
+            <span class="font-semibold text-zinc-900 dark:text-zinc-100" x-text="currentIndex + 1"></span>
+            of
+            <span x-text="totalCards"></span>
+          </span>
+          <button @click="next()" :disabled="currentIndex >= cards.length - 1 && !hasMore"
+            class="p-2 rounded-lg text-zinc-500 dark:text-zinc-400"
+            :class="(currentIndex >= cards.length - 1 && !hasMore) ? 'opacity-30 cursor-not-allowed' : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'"
+            aria-label="Next card">
+            <svg class="size-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" /></svg>
+          </button>
+        </div>
+
+        <!-- Keyboard hints (hidden when creating or editing; kept in layout when empty) -->
+        <div x-show="!creating && !editing" class="hidden sm:flex items-center justify-center gap-3 mt-4 text-xs text-zinc-400 dark:text-zinc-500"
+          :class="cards.length === 0 ? 'invisible' : ''">
+          <span><kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">&larr;</kbd> <kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">&rarr;</kbd> browse</span>
+          <span>&middot;</span>
+          <span><kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">Space</kbd> flip</span>
+          <span>&middot;</span>
+          <span><kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">e</kbd> edit</span>
+          <span>&middot;</span>
+          <span><kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">f</kbd> flag</span>
+          <span>&middot;</span>
+          <span><kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">/</kbd> search</span>
+          <span>&middot;</span>
+          <span><kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">n</kbd> new</span>
+          <span>&middot;</span>
+          <span><kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">p</kbd> practice</span>
+        </div>
+      </div>
+    </template>
+  </div>
+
+  {% include "partials/card_create_modal.html" %}
+  {% include "partials/card_edit_modal.html" %}
+</div>
+{% endif %}
+
+{% if view_mode == 'table' %}
+{% include "partials/cards_table_view.html" %}
+{% endif %}
+
+
+<script>
+function applySharedCardViewBehavior(state, options = {}) {
+  state.searchDebounceMs = options.searchDebounceMs ?? 150;
+  state.prepareSearchFetch = options.prepareSearchFetch || (() => {});
+
+  Object.defineProperties(state, {
+    filteredTags: {
+      configurable: true,
+      get() {
+        if (!this.showTagDropdown) return [];
+        const already = this.searchQuery.split(' ')
+          .filter(t => t.startsWith('#') && t.length > 1)
+          .map(t => t.slice(1).toLowerCase())
+          .filter(t => t !== this.tagPartial.toLowerCase());
+        return this.tagsStartingWith(this.tagPartial, already);
+      },
+    },
+    editTagFiltered: {
+      configurable: true,
+      get() {
+        if (!this.editTagDropdownOpen) return [];
+        const chips = this.editTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+        return this.tagsStartingWith(this.editTagsDraft, chips);
+      },
+    },
+    newTagFiltered: {
+      configurable: true,
+      get() {
+        if (!this.newTagDropdownOpen) return [];
+        const chips = this.newTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+        return this.tagsStartingWith(this.newTagsDraft, chips);
+      },
+    },
+  });
+
+  return Object.assign(state, {
+    async loadAllTags() {
+      try {
+        const resp = await fetch('/api/tags');
+        const data = await resp.json();
+        this.allTags = data.tags || [];
+      } catch (e) { this.allTags = []; }
+    },
+
+    mergeNewTags(tagNames) {
+      if (!tagNames || !tagNames.length) return;
+      const set = new Set(this.allTags);
+      for (const t of tagNames) set.add(t);
+      this.allTags = [...set].sort();
+    },
+
+    tagsStartingWith(prefix, exclude) {
+      const p = (prefix || '').toLowerCase();
+      if (!p) return [];
+      const ex = new Set((exclude || []).map(t => t.toLowerCase()));
+      return this.allTags.filter(t => t.startsWith(p) && !ex.has(t)).slice(0, 10);
+    },
+
+    initCreatePreviewPreference() {
+      try {
+        const stored = window.localStorage?.getItem('cardCreatePreviewEnabled');
+        this.createPreviewEnabled = stored === null ? true : stored === 'true';
+      } catch (e) {
+        this.createPreviewEnabled = true;
+      }
+    },
+
+    setCreatePreviewEnabled(enabled) {
+      this.createPreviewEnabled = !!enabled;
+      try {
+        window.localStorage?.setItem('cardCreatePreviewEnabled', this.createPreviewEnabled ? 'true' : 'false');
+      } catch (e) { /* ignore localStorage failures */ }
+      if (this.createPreviewEnabled) {
+        this.$nextTick(() => {
+          this.renderCreatePreview('front');
+          this.renderCreatePreview('back');
+          this.renderEditPreview('front');
+          this.renderEditPreview('back');
+        });
+      }
+    },
+
+    toggleCreatePreview() {
+      this.setCreatePreviewEnabled(!this.createPreviewEnabled);
+    },
+
+    renderCreatePreview(side) {
+      if (!this.createPreviewEnabled) return;
+      this.$nextTick(() => {
+        if (side === 'front' && this.$refs.newFrontPreview) {
+          window.renderCardContent(this.$refs.newFrontPreview, this.newFront);
+        }
+        if (side === 'back' && this.$refs.newBackPreview) {
+          window.renderCardContent(this.$refs.newBackPreview, this.newBack);
+        }
+      });
+    },
+
+    renderEditPreview(side) {
+      if (!this.createPreviewEnabled) return;
+      this.$nextTick(() => {
+        if (side === 'front' && this.$refs.editFrontPreview) {
+          window.renderCardContent(this.$refs.editFrontPreview, this.editFront);
+        }
+        if (side === 'back' && this.$refs.editBackPreview) {
+          window.renderCardContent(this.$refs.editBackPreview, this.editBack);
+        }
+      });
+    },
+
+    resetNewTagState() {
+      this.newTagsDraft = '';
+      this.newTagDropdownOpen = false;
+      this.newTagActiveIndex = -1;
+    },
+
+    startPractice() {
+      const url = new URL('{{ url_for("practice.start_practice_session") }}', window.location.origin);
+      const tags = this.searchQuery.split(' ')
+        .filter(t => t.startsWith('#') && t.length > 1)
+        .map(t => t.slice(1))
+        .join(',');
+      if (tags) url.searchParams.set('tags', tags);
+      window.location.href = url.toString();
+    },
+
+    updateTagDropdown() {
+      const el = this.$refs.searchInput;
+      if (!el) { this.showTagDropdown = false; return; }
+      const cursor = el.selectionStart ?? this.searchQuery.length;
+      const before = this.searchQuery.slice(0, cursor);
+      const token = before.slice(before.lastIndexOf(' ') + 1);
+      if (!token.startsWith('#')) {
+        this.showTagDropdown = false;
+        this.tagPartial = '';
+        return;
+      }
+      this.tagPartial = token.slice(1);
+      this.tagIndex = 0;
+      this.showTagDropdown = true;
+    },
+
+    onSearchInput() {
+      this.updateTagDropdown();
+      if (this._fetchTimer) clearTimeout(this._fetchTimer);
+      this._fetchTimer = setTimeout(() => {
+        this.prepareSearchFetch();
+        this.fetchCards();
+      }, this.searchDebounceMs);
+    },
+
+    completeTag(tag) {
+      const el = this.$refs.searchInput;
+      const cursor = el?.selectionStart ?? this.searchQuery.length;
+      const before = this.searchQuery.slice(0, cursor);
+      const after = this.searchQuery.slice(cursor);
+      const token = before.slice(before.lastIndexOf(' ') + 1);
+      if (!token.startsWith('#')) { this.showTagDropdown = false; return; }
+      const partial = token.slice(1);
+      const partialStart = before.length - partial.length - 1;
+      const spaceIdx = after.indexOf(' ');
+      const tail = spaceIdx === -1 ? after : after.slice(0, spaceIdx);
+      this.searchQuery =
+        this.searchQuery.slice(0, partialStart) + '#' + tag + ' ' + after.slice(tail.length);
+      this.showTagDropdown = false;
+      this.tagPartial = '';
+      const newCursor = partialStart + 1 + tag.length + 1;
+      this.$nextTick(() => {
+        if (el) {
+          el.focus();
+          el.setSelectionRange(newCursor, newCursor);
+        }
+      });
+      if (this._fetchTimer) clearTimeout(this._fetchTimer);
+      this.prepareSearchFetch();
+      this.fetchCards();
+    },
+
+    onTagKeyDown(e) {
+      if (!this.showTagDropdown || this.filteredTags.length === 0) return;
+      e.preventDefault();
+      this.tagIndex = (this.tagIndex + 1) % this.filteredTags.length;
+    },
+
+    onTagKeyUp(e) {
+      if (!this.showTagDropdown || this.filteredTags.length === 0) return;
+      e.preventDefault();
+      this.tagIndex = (this.tagIndex - 1 + this.filteredTags.length) % this.filteredTags.length;
+    },
+
+    onTagEnter(e) {
+      if (!this.showTagDropdown || this.filteredTags.length === 0) return;
+      e.preventDefault();
+      this.completeTag(this.filteredTags[this.tagIndex]);
+    },
+
+    onTagTab(e) {
+      if (!this.showTagDropdown || this.filteredTags.length === 0) return;
+      e.preventDefault();
+      this.completeTag(this.filteredTags[this.tagIndex]);
+    },
+
+    onTagEscape(e) {
+      if (this.showTagDropdown) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.showTagDropdown = false;
+      }
+    },
+
+    commitEditTagDraft() {
+      const raw = this.editTagsDraft;
+      this.editTagsDraft = '';
+      const parts = raw.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+      if (!parts.length) return;
+      const chips = this.editTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+      for (const p of parts) {
+        if (!chips.includes(p)) chips.push(p);
+      }
+      this.editTags = chips.join(', ');
+    },
+
+    removeEditTag(i) {
+      const chips = this.editTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+      chips.splice(i, 1);
+      this.editTags = chips.join(', ');
+    },
+
+    editTagBackspace() {
+      if (this.editTagsDraft) return;
+      const chips = this.editTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+      chips.pop();
+      this.editTags = chips.join(', ');
+    },
+
+    addEditTagSuggestion(tag) {
+      this.editTagsDraft = '';
+      const chips = this.editTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+      if (!chips.includes(tag)) chips.push(tag);
+      this.editTags = chips.join(', ');
+      this.editTagDropdownOpen = false;
+      this.editTagActiveIndex = -1;
+      this.$nextTick(() => { this.$refs.editTagsDraftInput?.focus(); });
+    },
+
+    commitNewTagDraft() {
+      const raw = this.newTagsDraft;
+      this.newTagsDraft = '';
+      const parts = raw.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+      if (!parts.length) return;
+      const chips = this.newTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+      for (const p of parts) {
+        if (!chips.includes(p)) chips.push(p);
+      }
+      this.newTags = chips.join(', ');
+    },
+
+    removeNewTag(i) {
+      const chips = this.newTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+      chips.splice(i, 1);
+      this.newTags = chips.join(', ');
+    },
+
+    newTagBackspace() {
+      if (this.newTagsDraft) return;
+      const chips = this.newTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+      chips.pop();
+      this.newTags = chips.join(', ');
+    },
+
+    addNewTagSuggestion(tag) {
+      this.newTagsDraft = '';
+      const chips = this.newTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
+      if (!chips.includes(tag)) chips.push(tag);
+      this.newTags = chips.join(', ');
+      this.newTagDropdownOpen = false;
+      this.newTagActiveIndex = -1;
+      this.$nextTick(() => { this.$refs.newTagsDraftInput?.focus(); });
+    },
+
+    onChipTagKeydown(e, mode) {
+      const openKey = mode + 'TagDropdownOpen';
+      const idxKey = mode + 'TagActiveIndex';
+      const list = mode === 'new' ? this.newTagFiltered : this.editTagFiltered;
+      const open = this[openKey];
+      const idx = this[idxKey];
+      const commit = mode === 'new' ? () => this.commitNewTagDraft() : () => this.commitEditTagDraft();
+      const accept = mode === 'new' ? (t) => this.addNewTagSuggestion(t) : (t) => this.addEditTagSuggestion(t);
+      const backspace = mode === 'new' ? () => this.newTagBackspace() : () => this.editTagBackspace();
+      if (e.key === ',') {
+        e.preventDefault();
+        commit();
+        this[openKey] = false;
+        return;
+      }
+      if (e.key === 'Backspace') { backspace(); return; }
+      if (open && list.length > 0) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          this[idxKey] = (idx + 1) % list.length;
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          this[idxKey] = (idx <= 0 ? list.length : idx) - 1;
+          return;
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          this[openKey] = false;
+          this[idxKey] = -1;
+          return;
+        }
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (idx >= 0) accept(list[idx]);
+          else { commit(); this[openKey] = false; }
+          return;
+        }
+        if (e.key === 'Tab' && idx >= 0) {
+          e.preventDefault();
+          accept(list[idx]);
+          return;
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        commit();
+        this[openKey] = false;
+      }
+    },
+  });
+}
+</script>
+
+<script>
+function cardDeck() {
+  const state = {
+    cards: [],
+    currentIndex: 0,
+    flipped: false,
+    editing: false,
+    creating: false,
+    editFront: '',
+    editBack: '',
+    editTags: '',
+    editTagsDraft: '',
+    newFront: '',
+    newBack: '',
+    newTags: '',
+    newTagsDraft: '',
+    createPreviewEnabled: true,
+    searchQuery: '',
+    isLoading: true,
+    hasFetched: false,
+    saveStatus: '',
+    totalCards: 0,
+    dueCount: 0,
+    currentPage: 1,
+    hasMore: false,
+    loadingMore: false,
+
+    flaggedOnly: false,
+    cardStyle: '{{ current_user.card_style|default("sans") }}',
+
+    allTags: [],
+    showTagDropdown: false,
+    tagPartial: '',
+    tagIndex: 0,
+    newTagDropdownOpen: false,
+    newTagActiveIndex: -1,
+    editTagDropdownOpen: false,
+    editTagActiveIndex: -1,
+    _fetchTimer: null,
+
+    get fontClass() {
+      const map = { 'sans': '', 'serif': 'font-serif' };
+      return map[this.cardStyle] || '';
+    },
+
+    get currentCard() {
+      return this.cards[this.currentIndex] || { front: '', back: '', front_raw: '', back_raw: '', tags: [], last_rating: null, flagged: false };
+    },
+
+    async init() {
+      this.initCreatePreviewPreference();
+      await Promise.all([this.fetchCards(), this.loadAllTags()]);
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('create') === '1') {
+        this.startCreate();
+      }
+    },
+
+    async fetchCards() {
+      this.isLoading = true;
+      this.currentPage = 1;
+      const params = new URLSearchParams();
+      if (this.searchQuery) params.set('search', this.searchQuery);
+      if (this.flaggedOnly) params.set('flagged', '1');
+
+      try {
+        const resp = await fetch(`/api/cards?${params}`);
+        const data = await resp.json();
+        this.cards = data.cards;
+        this.totalCards = data.total;
+        this.dueCount = data.due_count;
+        this.hasMore = data.has_more;
+        this.currentIndex = 0;
+        this.flipped = false;
+        this.editing = false;
+        this.renderCurrent();
+      } finally {
+        this.isLoading = false;
+        this.hasFetched = true;
+      }
+    },
+
+    async loadMore() {
+      if (!this.hasMore || this.loadingMore) return;
+      this.loadingMore = true;
+      this.currentPage++;
+      const params = new URLSearchParams();
+      if (this.searchQuery) params.set('search', this.searchQuery);
+      if (this.flaggedOnly) params.set('flagged', '1');
+      params.set('page', this.currentPage);
+
+      try {
+        const resp = await fetch(`/api/cards?${params}`);
+        const data = await resp.json();
+        this.cards.push(...data.cards);
+        this.hasMore = data.has_more;
+      } finally {
+        this.loadingMore = false;
+      }
+    },
+
+    renderCurrent() {
+      if (this.cards.length === 0) return;
+      this.$nextTick(() => {
+        const card = this.currentCard;
+        if (this.$refs.cardFront && card.front) window.renderCardContent(this.$refs.cardFront, card.front);
+        if (this.$refs.cardBack && card.back) window.renderCardContent(this.$refs.cardBack, card.back);
+      });
+    },
+
+    next() {
+      if (this.cards.length === 0) return;
+      if (this.currentIndex >= this.cards.length - 1 && !this.hasMore) return;
+      this.currentIndex = (this.currentIndex + 1) % this.cards.length;
+      this.flipped = false;
+      this.editing = false;
+      this.renderCurrent();
+      if (this.hasMore && this.currentIndex >= this.cards.length - 10) {
+        this.loadMore();
+      }
+    },
+
+    prev() {
+      if (this.cards.length === 0) return;
+      if (this.currentIndex === 0) return;
+      this.currentIndex = this.currentIndex - 1;
+      this.flipped = false;
+      this.editing = false;
+      this.renderCurrent();
+    },
+
+    flip() {
+      if (this.editing) return;
+      this.flipped = !this.flipped;
+      if (this.flipped) {
+        this.$nextTick(() => {
+          if (this.$refs.cardBack && this.currentCard.back) window.renderCardContent(this.$refs.cardBack, this.currentCard.back);
+        });
+      }
+    },
+
+    startEdit() {
+      const card = this.currentCard;
+      this.editFront = card.front_raw;
+      this.editBack = card.back_raw;
+      this.editTags = (card.tags || []).join(', ');
+      this.editTagsDraft = '';
+      this.flipped = true;
+      this.editing = true;
+      this.saveStatus = '';
+      this.$nextTick(() => {
+        if (this.$refs.editFrontInput) this.$refs.editFrontInput.focus();
+        this.renderEditPreview('front');
+        this.renderEditPreview('back');
+      });
+    },
+
+    cancelEdit() {
+      this.editing = false;
+      this.flipped = false;
+      this.saveStatus = '';
+      this.editTagsDraft = '';
+    },
+
+    startCreate() {
+      this.creating = true;
+      this.newFront = '';
+      this.newBack = '';
+      this.newTags = '';
+      this.resetNewTagState();
+      this.saveStatus = '';
+      this.flipped = false;
+      this.editing = false;
+      this.$nextTick(() => {
+        window.requestAnimationFrame(() => {
+          if (this.$refs.newFrontInput) this.$refs.newFrontInput.focus();
+        });
+      });
+    },
+
+    cancelCreate() {
+      this.creating = false;
+      this.saveStatus = '';
+      this.resetNewTagState();
+      if (this.cards.length > 0) this.renderCurrent();
+    },
+
+    async saveNewCard(addAnother) {
+      this.commitNewTagDraft();
+      if (!this.newFront.trim() && !this.newBack.trim()) {
+        this.saveStatus = 'Card needs content';
+        return;
+      }
+      const formData = new FormData();
+      formData.append('front', this.newFront);
+      formData.append('back', this.newBack);
+      if (this.newTags.trim()) formData.append('tags', this.newTags);
+
+      try {
+        const resp = await fetch('/api/cards', { method: 'POST', body: formData, headers: { 'X-CSRFToken': '{{ csrf_token }}' } });
+        const data = await resp.json();
+        if (data.success) {
+          this.cards.unshift(data.card);
+          this.mergeNewTags(data.card.tags);
+          this.currentIndex = 0;
+
+          if (addAnother) {
+            // Keep the tags but clear front/back for the next card
+            this.newFront = '';
+            this.newBack = '';
+            this.saveStatus = 'Saved! Add another...';
+            this.$nextTick(() => {
+              window.requestAnimationFrame(() => {
+                if (this.$refs.newFrontInput) this.$refs.newFrontInput.focus();
+              });
+            });
+          } else {
+            this.saveStatus = 'Saved!';
+            setTimeout(() => {
+              this.creating = false;
+              this.saveStatus = '';
+              this.renderCurrent();
+            }, 400);
+          }
+        }
+      } catch (e) {
+        this.saveStatus = 'Error saving';
+      }
+    },
+
+    async saveEdit() {
+      this.commitEditTagDraft();
+      const card = this.currentCard;
+      const formData = new FormData();
+      formData.append('front', this.editFront);
+      formData.append('back', this.editBack);
+      formData.append('tags', this.editTags);
+
+      try {
+        const resp = await fetch(`/api/quick_edit_card/${card.id}`, {
+          method: 'POST',
+          body: formData,
+          headers: { 'X-CSRFToken': '{{ csrf_token }}' },
+        });
+        const data = await resp.json();
+        if (data.success) {
+          card.front_raw = this.editFront;
+          card.back_raw = this.editBack;
+          card.tags = data.tags || [];
+          this.mergeNewTags(data.tags);
+          const frontResp = await fetch('/api/preprocess_markdown', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+            body: JSON.stringify({ content: this.editFront }),
+          });
+          const backResp = await fetch('/api/preprocess_markdown', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+            body: JSON.stringify({ content: this.editBack }),
+          });
+          const frontData = await frontResp.json();
+          const backData = await backResp.json();
+          card.front = frontData.preprocessed;
+          card.back = backData.preprocessed;
+
+          this.saveStatus = 'Saved!';
+          setTimeout(() => {
+            this.editing = false;
+            this.flipped = false;
+            this.saveStatus = '';
+            this.renderCurrent();
+          }, 600);
+        }
+      } catch (e) {
+        this.saveStatus = 'Error saving';
+      }
+    },
+
+    async toggleFlag() {
+      const card = this.currentCard;
+      if (!card.id) return;
+      try {
+        const resp = await fetch(`/api/cards/${card.id}/flag`, {
+          method: 'POST',
+          headers: { 'X-CSRFToken': '{{ csrf_token }}' },
+        });
+        const data = await resp.json();
+        if (data.success) {
+          card.flagged = data.flagged;
+        }
+      } catch (e) { /* silently fail */ }
+    },
+
+    async deleteCard() {
+      const card = this.currentCard;
+      if (!card.id) return;
+      if (!confirm('Delete this card? This cannot be undone.')) return;
+
+      try {
+        const resp = await fetch(`/api/cards/${card.id}/delete`, {
+          method: 'POST',
+          headers: { 'X-CSRFToken': '{{ csrf_token }}' },
+        });
+        const data = await resp.json();
+        if (data.success) {
+          this.cards.splice(this.currentIndex, 1);
+          this.totalCards--;
+          if (this.cards.length === 0) {
+            this.currentIndex = 0;
+            this.flipped = false;
+            this.editing = false;
+          } else {
+            if (this.currentIndex >= this.cards.length) {
+              this.currentIndex = this.cards.length - 1;
+            }
+            this.flipped = false;
+            this.editing = false;
+            this.renderCurrent();
+          }
+        }
+      } catch (e) { /* silently fail */ }
+    },
+
+    toggleFlaggedFilter() {
+      this.flaggedOnly = !this.flaggedOnly;
+      this.fetchCards();
+    },
+
+    async setCardStyle(style) {
+      this.cardStyle = style;
+      try {
+        await fetch('/api/user/card_style', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+          body: JSON.stringify({ style }),
+        });
+      } catch (e) { /* persist best-effort */ }
+    },
+
+    handleKey(event) {
+      const tag = event.target.tagName;
+      const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+      if (event.key === 'Escape') {
+        if (this.creating) {
+          event.preventDefault();
+          this.cancelCreate();
+          return;
+        }
+        if (this.editing) {
+          event.preventDefault();
+          this.cancelEdit();
+          return;
+        }
+        if (this.flipped) {
+          event.preventDefault();
+          this.flipped = false;
+          return;
+        }
+        if (document.activeElement === this.$refs.searchInput) {
+          event.preventDefault();
+          this.$refs.searchInput.blur();
+          return;
+        }
+      }
+
+      if (isInput) return;
+      if (event.metaKey || event.ctrlKey) return;
+
+      switch (event.key) {
+        case 'ArrowRight':
+        case 'l':
+          event.preventDefault();
+          this.next();
+          break;
+        case 'ArrowLeft':
+        case 'h':
+          event.preventDefault();
+          this.prev();
+          break;
+        case ' ':
+          event.preventDefault();
+          this.flip();
+          break;
+        case 'e':
+          event.preventDefault();
+          if (this.cards.length > 0) this.startEdit();
+          break;
+        case 'f':
+          event.preventDefault();
+          if (this.cards.length > 0) this.toggleFlag();
+          break;
+        case '/':
+          event.preventDefault();
+          this.$refs.searchInput.focus();
+          break;
+        case 'n':
+          event.preventDefault();
+          this.startCreate();
+          break;
+        case 'p':
+          event.preventDefault();
+          this.startPractice();
+          break;
+      }
+    },
+  };
+  return applySharedCardViewBehavior(state, { searchDebounceMs: 150 });
+}
+</script>
+
+<script>
+function cardTable() {
+  const state = {
+    cards: [],
+    highlightIndex: 0,
+    editingId: null,
+    creating: false,
+    editFront: '',
+    editBack: '',
+    editTags: '',
+    editTagsDraft: '',
+    newFront: '',
+    newBack: '',
+    newTags: '',
+    newTagsDraft: '',
+    createPreviewEnabled: true,
+    searchQuery: '',
+    isLoading: true,
+    hasFetched: false,
+    saveStatus: '',
+    totalCards: 0,
+    currentPage: 1,
+    perPage: 15,
+    flaggedOnly: false,
+    sortBy: 'id',
+    sortOrder: 'asc',
+
+    selected: {},
+    selectionAnchor: null,
+    bulkTagOpen: false,
+    bulkTagInput: '',
+
+    allTags: [],
+    showTagDropdown: false,
+    tagPartial: '',
+    tagIndex: 0,
+    editTagDropdownOpen: false,
+    editTagActiveIndex: -1,
+    newTagDropdownOpen: false,
+    newTagActiveIndex: -1,
+    _fetchTimer: null,
+
+    get totalPages() {
+      return Math.max(1, Math.ceil(this.totalCards / this.perPage));
+    },
+
+    get currentCard() {
+      return this.cards.find(c => c.id === this.editingId)
+        || { front: '', back: '', front_raw: '', back_raw: '', tags: [], last_rating: null, flagged: false, id: null };
+    },
+
+    get editing() { return this.editingId !== null; },
+
+    get selectedCount() {
+      return Object.values(this.selected).filter(Boolean).length;
+    },
+
+    get allSelected() {
+      if (this.cards.length === 0) return false;
+      return this.cards.every(c => this.selected[c.id]);
+    },
+
+    // Table rows show the raw markdown; pull images out so a row reads
+    // "[thumbnail] text" instead of "![](/media/<64-char hash>)".
+    rowImage(card) {
+      const raw = card.front_raw || '';
+      const md = raw.match(/!\[[^\]]*\]\(\s*<?([^)\s>]+)>?[^)]*\)/);
+      if (md) return md[1];
+      const tag = raw.match(/<img\b[^>]*\bsrc\s*=\s*["']?([^"'\s>]+)/i);
+      return tag ? tag[1] : null;
+    },
+
+    // Widgets that can't be read as text become small chips instead of a
+    // dump of GeoJSON or <fret-board> markup.
+    rowWidgets(card) {
+      const raw = card.front_raw || '';
+      const chips = [];
+      if (/<geojson\b/i.test(raw)) chips.push('map');
+      for (const m of raw.matchAll(/<fret-board\b([^>]*)>/gi)) {
+        const chord = m[1].match(/\bchord\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+        const name = chord ? (chord[1] || chord[2] || chord[3] || '').trim() : '';
+        chips.push(name ? `chord ${name}` : 'chord');
+      }
+      return chips;
+    },
+
+    rowText(card) {
+      return (card.front_raw || '')
+        .replace(/<geojson\b[^>]*>[\s\S]*?<\/geojson\s*>/gi, ' ')
+        .replace(/<fret-board\b[^>]*>[\s\S]*?<\/fret-board\s*>/gi, ' ')
+        .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/^\s*(```|~~~).*$/gm, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    },
+
+    ratingClass(r) {
+      switch (r) {
+        case 'Again': return 'bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300';
+        case 'Hard':  return 'bg-orange-100 dark:bg-orange-900/30 text-orange-700 dark:text-orange-300';
+        case 'Good':  return 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300';
+        case 'Easy':  return 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300';
+        default:      return 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300';
+      }
+    },
+
+    formatRelative(iso) {
+      if (!iso) return '—';
+      const d = new Date(iso);
+      const now = new Date();
+      const diff = d - now;
+      const past = diff < 0;
+      const abs = Math.abs(diff);
+      const mins = abs / 60000;
+      if (mins < 60) {
+        const m = Math.max(1, Math.round(mins));
+        return past ? `${m}m ago` : `in ${m}m`;
+      }
+      const hours = mins / 60;
+      if (hours < 24) {
+        const h = Math.round(hours);
+        return past ? `${h}h ago` : `in ${h}h`;
+      }
+      const days = hours / 24;
+      if (days < 30) {
+        const dd = Math.round(days);
+        return past ? `${dd}d ago` : `in ${dd}d`;
+      }
+      const months = days / 30;
+      const mo = Math.round(months);
+      return past ? `${mo}mo ago` : `in ${mo}mo`;
+    },
+
+    async init() {
+      this.initCreatePreviewPreference();
+      // Read initial state from URL
+      const params = new URLSearchParams(window.location.search);
+      this.currentPage = parseInt(params.get('page') || '1', 10);
+      this.searchQuery = params.get('search') || '';
+      this.flaggedOnly = params.get('flagged') === '1';
+      this.sortBy = params.get('sort_by') || 'id';
+      this.sortOrder = params.get('sort_order') || 'asc';
+      await Promise.all([this.fetchCards(), this.loadAllTags()]);
+    },
+
+    syncUrl() {
+      const params = new URLSearchParams();
+      params.set('view', 'table');
+      if (this.currentPage > 1) params.set('page', this.currentPage);
+      if (this.searchQuery) params.set('search', this.searchQuery);
+      if (this.flaggedOnly) params.set('flagged', '1');
+      if (this.sortBy !== 'id') params.set('sort_by', this.sortBy);
+      if (this.sortOrder !== 'asc') params.set('sort_order', this.sortOrder);
+      const url = window.location.pathname + '?' + params.toString();
+      window.history.replaceState({}, '', url);
+    },
+
+    async fetchCards() {
+      this.isLoading = true;
+      const params = new URLSearchParams();
+      params.set('page', this.currentPage);
+      params.set('per_page', this.perPage);
+      params.set('sort_by', this.sortBy);
+      params.set('sort_order', this.sortOrder);
+      if (this.searchQuery) params.set('search', this.searchQuery);
+      if (this.flaggedOnly) params.set('flagged', '1');
+      try {
+        const resp = await fetch(`/api/cards?${params}`);
+        const data = await resp.json();
+        this.cards = data.cards;
+        this.totalCards = data.total;
+        if (this.highlightIndex >= this.cards.length) {
+          this.highlightIndex = Math.max(0, this.cards.length - 1);
+        }
+        this.syncUrl();
+      } finally {
+        this.isLoading = false;
+        this.hasFetched = true;
+      }
+    },
+
+    prevPage() {
+      if (this.currentPage <= 1) return;
+      this.currentPage--;
+      this.cancelEdit();
+      this.fetchCards();
+    },
+
+    nextPage() {
+      if (this.currentPage >= this.totalPages) return;
+      this.currentPage++;
+      this.cancelEdit();
+      this.fetchCards();
+    },
+
+    cycleSort(field) {
+      if (this.sortBy === field) {
+        this.sortOrder = this.sortOrder === 'asc' ? 'desc' : 'asc';
+      } else {
+        this.sortBy = field;
+        this.sortOrder = 'asc';
+      }
+      this.currentPage = 1;
+      this.fetchCards();
+    },
+
+    onRowClick(e, id, idx) {
+      // Ignore clicks on inputs/buttons inside the row
+      if (e.target.closest('button, input, a, textarea')) return;
+      this.highlightIndex = idx;
+      if (this.editingId === id) {
+        this.cancelEdit();
+      } else {
+        this.startEdit(id);
+      }
+    },
+
+    startEdit(id) {
+      const card = this.cards.find(c => c.id === id);
+      if (!card) return;
+      this.editingId = id;
+      this.editFront = card.front_raw;
+      this.editBack = card.back_raw;
+      this.editTags = (card.tags || []).join(', ');
+      this.editTagsDraft = '';
+      this.saveStatus = '';
+      this.$nextTick(() => {
+        if (this.$refs.editFrontInput) this.$refs.editFrontInput.focus();
+        this.renderEditPreview('front');
+        this.renderEditPreview('back');
+      });
+    },
+
+    cancelEdit() {
+      this.editingId = null;
+      this.editTagsDraft = '';
+      this.saveStatus = '';
+    },
+
+    async saveEdit() {
+      this.commitEditTagDraft();
+      const id = this.editingId;
+      if (!id) return;
+      const card = this.cards.find(c => c.id === id);
+      if (!card) return;
+      const fd = new FormData();
+      fd.append('front', this.editFront);
+      fd.append('back', this.editBack);
+      fd.append('tags', this.editTags);
+      try {
+        const resp = await fetch(`/api/quick_edit_card/${id}`, {
+          method: 'POST',
+          body: fd,
+          headers: { 'X-CSRFToken': '{{ csrf_token }}' },
+        });
+        const data = await resp.json();
+        if (data.success) {
+          card.front_raw = this.editFront;
+          card.back_raw = this.editBack;
+          card.tags = data.tags || [];
+          this.mergeNewTags(data.tags);
+          this.saveStatus = 'Saved!';
+          setTimeout(() => {
+            this.cancelEdit();
+          }, 400);
+        }
+      } catch (e) {
+        this.saveStatus = 'Error saving';
+      }
+    },
+
+    async deleteCard() {
+      const id = this.editingId;
+      if (!id) return;
+      if (!confirm('Delete this card? This cannot be undone.')) return;
+      try {
+        const resp = await fetch(`/api/cards/${id}/delete`, {
+          method: 'POST',
+          headers: { 'X-CSRFToken': '{{ csrf_token }}' },
+        });
+        const data = await resp.json();
+        if (data.success) {
+          this.cancelEdit();
+          delete this.selected[id];
+          if (this.cards.length === 1 && this.currentPage > 1) {
+            this.currentPage--;
+          }
+          await this.fetchCards();
+        }
+      } catch (e) { /* silently fail */ }
+    },
+
+    async toggleFlag() {
+      const id = this.editingId;
+      if (!id) return;
+      await this.toggleFlagFor(id);
+    },
+
+    async toggleFlagFor(id) {
+      try {
+        const resp = await fetch(`/api/cards/${id}/flag`, {
+          method: 'POST',
+          headers: { 'X-CSRFToken': '{{ csrf_token }}' },
+        });
+        const data = await resp.json();
+        if (data.success) {
+          const card = this.cards.find(c => c.id === id);
+          if (card) card.flagged = data.flagged;
+        }
+      } catch (e) { /* silently fail */ }
+    },
+
+    toggleSelect(id) {
+      if (this.selected[id]) delete this.selected[id];
+      else this.selected[id] = true;
+    },
+
+    toggleSelectAll() {
+      this.selectionAnchor = null;
+      if (this.allSelected) {
+        this.selected = {};
+      } else {
+        const next = {};
+        for (const c of this.cards) next[c.id] = true;
+        this.selected = next;
+      }
+    },
+
+    clearSelection() {
+      this.selected = {};
+      this.selectionAnchor = null;
+    },
+
+    selectedIds() {
+      return Object.keys(this.selected).filter(k => this.selected[k]).map(k => parseInt(k, 10));
+    },
+
+    async bulkFlag(flagged) {
+      const ids = this.selectedIds();
+      if (!ids.length) return;
+      try {
+        const resp = await fetch('/api/cards/bulk_flag', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+          body: JSON.stringify({ ids, flagged }),
+        });
+        const data = await resp.json();
+        if (data.success) {
+          for (const c of this.cards) {
+            if (this.selected[c.id]) c.flagged = flagged;
+          }
+        }
+      } catch (e) { /* silently fail */ }
+    },
+
+    async bulkDelete() {
+      const ids = this.selectedIds();
+      if (!ids.length) return;
+      if (!confirm(`Delete ${ids.length} cards? This cannot be undone.`)) return;
+      try {
+        const resp = await fetch('/api/cards/bulk_delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+          body: JSON.stringify({ ids }),
+        });
+        const data = await resp.json();
+        if (data.success) {
+          const nextPageCards = this.cards.filter(c => !this.selected[c.id]);
+          if (nextPageCards.length === 0 && this.currentPage > 1) {
+            this.currentPage--;
+          }
+          this.selected = {};
+          await this.fetchCards();
+        }
+      } catch (e) { /* silently fail */ }
+    },
+
+    openBulkTag() {
+      this.bulkTagInput = '';
+      this.bulkTagOpen = true;
+      this.$nextTick(() => { this.$refs.bulkTagInput?.focus(); });
+    },
+
+    async bulkTagApply() {
+      const ids = this.selectedIds();
+      if (!ids.length) { this.bulkTagOpen = false; return; }
+      const tokens = this.bulkTagInput.split(/[,\s]+/).map(t => t.trim()).filter(Boolean);
+      const add = [];
+      const remove = [];
+      for (const t of tokens) {
+        if (t.startsWith('-')) remove.push(t.slice(1).toLowerCase());
+        else if (t.startsWith('+')) add.push(t.slice(1).toLowerCase());
+        else add.push(t.toLowerCase());
+      }
+      if (!add.length && !remove.length) { this.bulkTagOpen = false; return; }
+      try {
+        const resp = await fetch('/api/cards/bulk_tag', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+          body: JSON.stringify({ ids, add_tags: add, remove_tags: remove }),
+        });
+        const data = await resp.json();
+        if (data.success) {
+          this.bulkTagOpen = false;
+          this.mergeNewTags(add);
+          // Re-fetch to get updated tags
+          await this.fetchCards();
+        }
+      } catch (e) { /* silently fail */ }
+    },
+
+    startCreate() {
+      this.creating = true;
+      this.newFront = '';
+      this.newBack = '';
+      this.newTags = '';
+      this.resetNewTagState();
+      this.saveStatus = '';
+      this.$nextTick(() => { window.requestAnimationFrame(() => this.$refs.newFrontInput?.focus()); });
+    },
+
+    cancelCreate() {
+      this.creating = false;
+      this.saveStatus = '';
+      this.resetNewTagState();
+    },
+
+    async saveNewCard(addAnother) {
+      this.commitNewTagDraft();
+      if (!this.newFront.trim() && !this.newBack.trim()) {
+        this.saveStatus = 'Card needs content';
+        return;
+      }
+      const fd = new FormData();
+      fd.append('front', this.newFront);
+      fd.append('back', this.newBack);
+      if (this.newTags.trim()) fd.append('tags', this.newTags);
+      try {
+        const resp = await fetch('/api/cards', { method: 'POST', body: fd, headers: { 'X-CSRFToken': '{{ csrf_token }}' } });
+        const data = await resp.json();
+        if (data.success) {
+          this.mergeNewTags(data.card.tags);
+          if (addAnother) {
+            this.newFront = '';
+            this.newBack = '';
+            this.saveStatus = 'Saved! Add another...';
+            await this.fetchCards();
+            this.$nextTick(() => { window.requestAnimationFrame(() => this.$refs.newFrontInput?.focus()); });
+          } else {
+            this.saveStatus = 'Saved!';
+            setTimeout(() => {
+              this.creating = false;
+              this.saveStatus = '';
+              this.fetchCards();
+            }, 300);
+          }
+        }
+      } catch (e) {
+        this.saveStatus = 'Error saving';
+      }
+    },
+
+    toggleFlaggedFilter() {
+      this.flaggedOnly = !this.flaggedOnly;
+      this.currentPage = 1;
+      this.fetchCards();
+    },
+
+    handleKey(event) {
+      const tag = event.target.tagName;
+      const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+      if (event.key === 'Escape') {
+        if (this.bulkTagOpen) { event.preventDefault(); this.bulkTagOpen = false; return; }
+        if (this.creating) { event.preventDefault(); this.cancelCreate(); return; }
+        if (this.editingId !== null) { event.preventDefault(); this.cancelEdit(); return; }
+        if (this.selectedCount > 0) { event.preventDefault(); this.clearSelection(); return; }
+        if (document.activeElement === this.$refs.searchInput) { event.preventDefault(); this.$refs.searchInput.blur(); return; }
+      }
+
+      if (isInput) return;
+      if (event.metaKey || event.ctrlKey) return;
+      if (this.editingId !== null) return;  // shortcuts disabled while edit form is open
+
+      switch (event.key) {
+        case 'ArrowDown':
+        case 'ArrowUp': {
+          event.preventDefault();
+          if (this.cards.length === 0) break;
+          const delta = event.key === 'ArrowDown' ? 1 : -1;
+          if (event.shiftKey) {
+            if (this.selectionAnchor === null) this.selectionAnchor = this.highlightIndex;
+            this.highlightIndex = Math.max(0, Math.min(this.cards.length - 1, this.highlightIndex + delta));
+            const lo = Math.min(this.selectionAnchor, this.highlightIndex);
+            const hi = Math.max(this.selectionAnchor, this.highlightIndex);
+            const next = {};
+            for (let i = lo; i <= hi; i++) next[this.cards[i].id] = true;
+            this.selected = next;
+          } else {
+            this.selectionAnchor = null;
+            this.highlightIndex = Math.max(0, Math.min(this.cards.length - 1, this.highlightIndex + delta));
+          }
+          break;
+        }
+        case 'ArrowRight':
+          event.preventDefault();
+          this.nextPage();
+          break;
+        case 'ArrowLeft':
+          event.preventDefault();
+          this.prevPage();
+          break;
+        case 'e': {
+          event.preventDefault();
+          const card = this.cards[this.highlightIndex];
+          if (card) this.startEdit(card.id);
+          break;
+        }
+        case ' ': {
+          event.preventDefault();
+          const card = this.cards[this.highlightIndex];
+          if (card) this.toggleSelect(card.id);
+          break;
+        }
+        case 'f': {
+          event.preventDefault();
+          if (this.selectedCount > 0) {
+            const allFlagged = this.cards.every(c => !this.selected[c.id] || c.flagged);
+            this.bulkFlag(!allFlagged);
+          } else {
+            const card = this.cards[this.highlightIndex];
+            if (card) this.toggleFlagFor(card.id);
+          }
+          break;
+        }
+        case 't': {
+          if (this.selectedCount === 0) break;
+          event.preventDefault();
+          this.openBulkTag();
+          break;
+        }
+        case 'Backspace':
+        case 'Delete': {
+          if (this.selectedCount === 0) break;
+          event.preventDefault();
+          this.bulkDelete();
+          break;
+        }
+        case '/':
+          event.preventDefault();
+          this.$refs.searchInput?.focus();
+          break;
+        case 'n':
+          event.preventDefault();
+          this.startCreate();
+          break;
+      }
+    },
+  };
+  return applySharedCardViewBehavior(state, {
+    searchDebounceMs: 200,
+    prepareSearchFetch() {
+      this.currentPage = 1;
+    },
+  });
+}
+</script>
+
+{% endblock %}

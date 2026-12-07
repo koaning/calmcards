@@ -1,0 +1,23 @@
+# systemd unit template for the CalmCards production service.
+# Installed to /etc/systemd/system/<DEPLOY_SERVICE>.service by scripts/deploy.sh
+# (placeholders {{DEPLOY_USER}} and {{DEPLOY_DIR}} are substituted at deploy time).
+[Unit]
+Description=CalmCards
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{DEPLOY_USER}}
+Group={{DEPLOY_USER}}
+WorkingDirectory={{DEPLOY_DIR}}
+# Listen on localhost only, for a reverse proxy on the same machine. Set
+# CALMCARDS_BIND=0.0.0.0:8080 in .env when the proxy lives elsewhere.
+Environment=CALMCARDS_BIND=127.0.0.1:8080
+EnvironmentFile={{DEPLOY_DIR}}/.env
+ExecStart={{DEPLOY_DIR}}/.venv/bin/gunicorn --bind ${CALMCARDS_BIND} --workers 2 --threads 4 --timeout 60 --access-logfile - --error-logfile - 'src.app:create_app()'
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

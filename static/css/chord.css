@@ -1,0 +1,196 @@
+fret-board {
+	--fret-board-bg: light-dark(#EEE, #333);
+	--fret-board-fret-c: light-dark(#000, #FFF);
+	--fret-board-fret-w: clamp(0.0625rem, 0.03125rem + 0.5cqi, 0.5rem);
+	--fret-board-string-c: light-dark(#0008, #FFF8);
+	--fret-board-string-w: clamp(0.0625rem, 0.03125rem + 0.5cqi, 0.125rem);
+	--fret-board-size: min(14rem, 100%);
+
+	/* private consts */
+	--_frets: 4;
+	--_strings: 6;
+
+	aspect-ratio: 1 / 1;
+	background-color: var(--fret-board-bg);
+	border-radius: var(--fret-board-bdrs, .5rem);
+	box-sizing: border-box;
+	container-type: inline-size;
+	display: grid;
+	font-family: var(--fret-board-ff, inherit);
+	grid-template-columns: repeat(calc(var(--_strings) * 2), 1fr);
+	grid-template-rows:
+		var(--fret-board-top-row-h, 12%)
+		repeat(calc(var(--_frets)), 1fr)
+		var(--fret-board-bottom-row-h, 15%);
+	margin: var(--fret-board-m, 1rem auto);
+	max-width: 100%;
+	place-items: center;
+	width: var(--fret-board-size);
+
+	/* Grid Lines (frets and strings) */
+	&::before {
+		background-color: var(--fret-board-fret-bg, #0000);
+		background-image:
+			linear-gradient(90deg, var(--fret-board-string-c) var(--fret-board-string-w), #0000 0 var(--fret-board-string-w)),
+			linear-gradient(180deg,  var(--fret-board-fret-c) var(--fret-board-fret-w), #0000 0 var(--fret-board-fret-w));
+		background-position: 0 var(--fret-board-fret-w), 0 0;
+		background-repeat: repeat-x, repeat-y;
+		background-size:
+			calc(100% / (var(--_strings) - 1) - (var(--fret-board-string-w) / var(--_strings))) calc(100% - (2 * var(--fret-board-fret-w))),
+			100% calc(100% / var(--_frets) - (var(--fret-board-fret-w) / var(--_frets)));
+		box-shadow: 0 calc(0px - var(--fred-board-fret-bbsw, 1.5cqi)) 0 0 var(--fret-board-fret-c);
+		content: '';
+		display: block;
+		grid-area: 2 / 2 / calc(var(--_frets) + 2) / calc(var(--_strings) * 2);
+		height: 100%;
+		width: 100%;
+	}
+	/* Chord Name */
+	&::after {
+		color: var(--fret-board-chord-c, light-dark(#222, #FFF));
+		content: attr(chord);
+		font-size: var(--fret-board-chord-fs, 7.5cqi);
+		font-weight: var(--fret-board-chord-fw, 500);
+		grid-column: 2 / span calc((var(--_strings) * 2) - 2);
+		grid-row: calc(var(--_frets) + 2);
+		text-align: center;
+		width: 100%;
+	}
+
+	/* Fret Number (optional). Set <li value="[number]"> to set fret offset */
+	ol {
+		align-items: center;
+		display: grid;
+		font-size: var(--fret-board-fret-number-fs, 5cqi);
+		font-weight: var(--fret-board-fret-number-fw, 400);
+		grid-column: 1;
+		grid-row: 2 / span var(--_frets);
+		grid-template-rows: repeat(var(--_frets), 1fr);
+		height: 100%;
+		list-style-position: inside;
+		padding: 0;
+	}
+}
+
+fret-board[frets="1"] { --_frets: 1; }
+fret-board[frets="2"] { --_frets: 2; }
+fret-board[frets="3"] { --_frets: 3; }
+fret-board[frets="4"] { --_frets: 4; }
+fret-board[frets="5"] { --_frets: 5; }
+fret-board[frets="6"] { --_frets: 6; }
+fret-board[frets="7"] { --_frets: 7; }
+fret-board[frets="8"] { --_frets: 8; }
+fret-board[frets="9"] { --_frets: 9; }
+fret-board[frets="10"] { --_frets: 10; }
+fret-board[frets="11"] { --_frets: 11; }
+fret-board[frets="12"] { --_frets: 12; }
+
+fret-board[strings="1"] { --_strings: 1; }
+fret-board[strings="2"] { --_strings: 2; }
+fret-board[strings="3"] { --_strings: 3; }
+fret-board[strings="4"] { --_strings: 4; }
+fret-board[strings="5"] { --_strings: 5; }
+fret-board[strings="6"] { --_strings: 6; }
+fret-board[strings="7"] { --_strings: 7; }
+fret-board[strings="8"] { --_strings: 8; }
+fret-board[strings="9"] { --_strings: 9; }
+fret-board[strings="10"] { --_strings: 10; }
+fret-board[strings="11"] { --_strings: 11; }
+fret-board[strings="12"] { --_strings: 12; }
+
+string-note {
+	--string-note-h: 12cqi;
+	--string-note-open-mute-h: 6cqi;
+
+	/* private consts */
+	--barre: 1;
+	--fret: 0;
+	--string: 0;
+
+	aspect-ratio: 1;
+	background-color: var(--string-note-bg, black);
+	border-radius: 50%; 
+	box-sizing: border-box;
+	display: grid;
+	grid-column: calc((var(--_strings) * 2) - (var(--string) * 2 - 1)) / span calc(var(--barre) * 2);
+	grid-row: calc(var(--fret) + 1);
+	height: var(--string-note-h);
+	isolation: isolate;
+	list-style: none;
+	place-content: center;
+	position: relative;
+
+	&::after {
+		color: var(--string-note-c, light-dark(#FFF, #222));
+		content: attr(finger);
+		font-size: var(--string-note-fs, 7cqi);
+		font-weight: var(--string-note-fw, 500);
+		text-box: cap alphabetic;
+	}
+	&[barre] {
+		aspect-ratio: unset;
+		border-radius: var(--string-note-h);
+		opacity: var(--string-note-barre-o, .6);
+		width: 100%;
+	}
+	&[mute], &[open] {
+		background-color: transparent;
+		color: var(--string-note-mute-open-c, light-dark(#222, #FFF));
+		height: var(--string-note-open-mute-h);
+		width: var(--string-note-open-mute-h);
+	}
+	&[mute] {
+		border-radius: 0;
+	}
+	&[mute]::after {
+		color: currentColor;
+		content: 'X';
+		font-size: var(--string-note-mute-fs, 7cqi);
+		font-weight: var(--string-note-mute-fw, 500);
+		line-height: 1;
+	}
+	&[open] {
+		border: max(1px, var(--fret-board-string-w)) solid currentColor;
+		border-radius: 50%;
+	}
+}
+
+string-note[string="1"] { --string: 1; }
+string-note[string="2"] { --string: 2; }
+string-note[string="3"] { --string: 3; }
+string-note[string="4"] { --string: 4; }
+string-note[string="5"] { --string: 5; }
+string-note[string="6"] { --string: 6; }
+string-note[string="7"] { --string: 7; }
+string-note[string="8"] { --string: 8; }
+string-note[string="9"] { --string: 9; }
+string-note[string="10"] { --string: 10; }
+string-note[string="11"] { --string: 11; }
+string-note[string="12"] { --string: 12; }
+
+string-note[fret="0"] { --fret: 0; }
+string-note[fret="1"] { --fret: 1; }
+string-note[fret="2"] { --fret: 2; }
+string-note[fret="3"] { --fret: 3; }
+string-note[fret="4"] { --fret: 4; }
+string-note[fret="5"] { --fret: 5; }
+string-note[fret="6"] { --fret: 6; }
+string-note[fret="7"] { --fret: 7; }
+string-note[fret="8"] { --fret: 8; }
+string-note[fret="9"] { --fret: 9; }
+string-note[fret="10"] { --fret: 10; }
+string-note[fret="11"] { --fret: 11; }
+string-note[fret="12"] { --fret: 12; }
+
+string-note[barre="1"] { --barre: 1; }
+string-note[barre="2"] { --barre: 2; }
+string-note[barre="3"] { --barre: 3; }
+string-note[barre="4"] { --barre: 4; }
+string-note[barre="5"] { --barre: 5; }
+string-note[barre="6"] { --barre: 6; }
+string-note[barre="7"] { --barre: 7; }
+string-note[barre="8"] { --barre: 8; }
+string-note[barre="9"] { --barre: 9; }
+string-note[barre="10"] { --barre: 10; }
+string-note[barre="11"] { --barre: 11; }
+string-note[barre="12"] { --barre: 12; }

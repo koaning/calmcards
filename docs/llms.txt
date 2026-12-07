@@ -1,0 +1,163 @@
+# CalmCards
+
+> Personal, single-owner spaced repetition flashcard server built with Flask, SQLite, and FSRS. One Linux server, one SQLite file, no external services.
+
+Repository: https://github.com/koaning/calmcards
+
+## Overview
+
+- **Single-owner & private**: No public sign-up, no telemetry, `noindex` headers by default.
+- **Storage**: One SQLite file (`instance/prod.db`) plus content-addressed card images (`instance/media/`).
+- **Scheduling**: FSRS v5 (`fsrs` Python package).
+- **Card syntax**: Markdown plus `<terminal>`, syntax-highlighted code fences, KaTeX math (`$...$`, `$$...$$`), `<fret-board>` chord diagrams, `<geojson>` unlabeled maps, and drag-and-drop images.
+- **Clients**: Web UI, full-screen SSH terminal reviewer (`uv run calmcards review`), Bearer-token HTTP API (`/api/v1`), and an optional LÖVE / PortMaster handheld client.
+
+## Quick Start (local)
+
+```bash
+git clone https://github.com/koaning/calmcards.git
+cd calmcards
+uv run calmcards init    # creates the database and prompts for your username/password
+uv run calmcards serve   # http://127.0.0.1:5000 (--host / --port to override)
+```
+
+`calmcards serve` uses Flask's development server. For a real server, follow the guide below, which runs Gunicorn under systemd.
+
+## Self-Hosting Installation Guide
+
+Everything below can be followed directly by a developer or executed by a coding agent with SSH access.
+
+### Prerequisites
+
+On the target Linux server:
+- `systemd`, `sudo`, `rsync`, `curl`, `openssl`
+- `uv` installed for the deploy user (e.g. `~/.local/bin/uv`: `curl -LsSf https://astral.sh/uv/install.sh | sh`)
+- A domain name pointing at the server and a reverse proxy terminating HTTPS (HTTPS is required because production session cookies use `Secure`).
+
+On the machine you deploy from:
+- `git`, `make`, `uv`, `rsync`, `ssh`
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/koaning/calmcards.git
+cd calmcards
+```
+
+### 2. Configure an HTTPS reverse proxy
+
+CalmCards listens on `127.0.0.1:8080` by default. With Caddy (automatic Let's Encrypt TLS):
+
+```caddyfile
+cards.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+Reload Caddy (`sudo systemctl reload caddy`). nginx or Traefik forwarding `X-Forwarded-For`, `X-Forwarded-Proto`, and `X-Forwarded-Host` to `127.0.0.1:8080` work equally well.
+
+### 3. Deploy to the server
+
+From your local checkout:
+
+```bash
+DEPLOY_HOST=user@cards.example.com make deploy
+```
+
+What `make deploy` (`scripts/deploy.sh`) does automatically:
+1. Rsyncs the working tree to `~/calmcards` on `$DEPLOY_HOST` while protecting `instance/` and `.env`.
+2. Runs `uv sync --frozen --no-dev` on the server.
+3. On first deploy, creates `~/calmcards/.env` with a random `SECRET_KEY`, `DATABASE_URL=sqlite:///.../instance/prod.db`, `PREFERRED_URL_SCHEME=https`, and `TRUSTED_PROXY_COUNT=1`, and installs/enables the `calmcards` systemd unit.
+4. Stops `calmcards`, backs up `instance/*.db*` and hard-link snapshots `instance/media` into `instance/backups/<timestamp>/`, creates any missing tables (`flask init-db`), starts `calmcards`, and waits for `http://127.0.0.1:8080/health` to return `200`.
+
+Optional deploy overrides: `DEPLOY_DIR` (default `calmcards`), `DEPLOY_SERVICE` (default `calmcards`), `DEPLOY_HEALTH_URL` (default `http://127.0.0.1:8080/health`).
+
+### 4. Initialize your owner account
+
+SSH into the server and create your login (prompts interactively so secrets never touch shell history):
+
+```bash
+ssh -t user@cards.example.com 'cd ~/calmcards && uv run calmcards init'
+```
+
+To reset your password later:
+
+```bash
+ssh -t user@cards.example.com 'cd ~/calmcards && uv run calmcards password'
+```
+
+## Server Configuration (`~/calmcards/.env`)
+
+Restart after editing (`sudo systemctl restart calmcards`):
+
+- `SECRET_KEY` (required): Signs session cookies; generated automatically on first deploy.
+- `DATABASE_URL` (required): SQLite URI, e.g. `sqlite:////home/user/calmcards/instance/prod.db`.
+- `TRUSTED_PROXY_COUNT` (default `1` on deploy, else `0`): Number of reverse proxies in front of Gunicorn. Must match reality so rate limiting sees real client IPs.
+- `CALMCARDS_BIND` (default `127.0.0.1:8080`): Gunicorn bind address. Only use `0.0.0.0:8080` when an external proxy terminates HTTPS on another host and port 8080 is firewalled from the public internet.
+- `PUBLIC_BASE_URL` (optional): Explicit origin for device pairing URLs (e.g. `https://cards.example.com`).
+- `MEDIA_ROOT` (default `instance/media`): Directory for uploaded card images.
+
+## Local Development
+
+```bash
+make install      # uv sync
+make serve-local  # Run Flask dev server against instance/dev.db
+make test         # Run pytest unit suite
+```
+
+## CLI Usage (on the server, no API key needed)
+
+Run from `~/calmcards`:
+
+```bash
+uv run calmcards review
+uv run calmcards add --front "Question" --back "Answer" --tags "python,notes"
+uv run calmcards add-image ./diagram.png
+uv run calmcards fetch --tag "python"
+uv run calmcards update --id 42 --front "Updated question"
+uv run calmcards list-tags
+```
+
+Review directly over SSH:
+
+```bash
+ssh -t user@cards.example.com 'cd ~/calmcards && uv run calmcards review'
+```
+
+## HTTP API (`/api/v1`)
+
+Create a `rc_...` Bearer token from **Profile** in the web UI, then call `/api/v1/*`:
+
+```bash
+export CALMCARDS_URL="https://cards.example.com"
+export CALMCARDS_API_KEY="rc_..."
+
+# List or search cards
+curl -H "Authorization: Bearer $CALMCARDS_API_KEY" \
+  "$CALMCARDS_URL/api/v1/cards.json?search=%23python"
+
+# Create a card
+curl -X POST "$CALMCARDS_URL/api/v1/cards.json" \
+  -H "Authorization: Bearer $CALMCARDS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"front":"What does fsync guarantee?","back":"Dirty pages are flushed to stable storage.","tags":["systems"]}'
+
+# Fetch due cards and submit an FSRS rating (Again | Hard | Good | Easy)
+curl -H "Authorization: Bearer $CALMCARDS_API_KEY" \
+  "$CALMCARDS_URL/api/v1/review/due.json?limit=20"
+```
+
+## Documentation Pages (Markdown Twins)
+
+- [Overview](docs.md)
+- [Formatting your cards](docs/formatting.md)
+- [Widgets: terminal & code](docs/widgets.md)
+- [Math (KaTeX)](docs/math.md)
+- [Music chords](docs/chords.md)
+- [Maps & geography](docs/maps.md)
+- [HTML and Tailwind](docs/custom-html.md)
+- [Import & Export](docs/import-export.md)
+- [Command line](docs/cli.md)
+- [API v1 reference](docs/api.md)
+- [Handheld client](docs/handheld.md)
+- [Keyboard shortcuts](docs/shortcuts.md)

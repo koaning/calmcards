@@ -1,0 +1,118 @@
+name: Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v4
+
+    - name: Install dependencies
+      run: uv sync
+
+    - name: Run ruff
+      run: uv run ruff check .
+
+  test:
+    timeout-minutes: 60
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v4
+
+    - name: Install dependencies
+      run: uv sync
+
+    - name: Run unit tests
+      env:
+        TESTING: "1"
+        FLASK_SKIP_DOTENV: "1"
+        DATABASE_URL: "sqlite:///:memory:"
+      run: |
+        uv run pytest tests/ --ignore=tests/e2e/ -v --tb=short
+
+    - uses: actions/upload-artifact@v4
+      if: failure()
+      with:
+        name: test-results
+        path: .pytest_cache/
+        retention-days: 30
+
+  test-js:
+    timeout-minutes: 30
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v4
+
+    - name: Install dependencies
+      run: uv sync
+
+    - name: Run JS unit tests
+      run: make test-js
+
+  e2e:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@v4
+
+    - name: Install dependencies
+      run: uv sync
+
+    - name: Install Playwright browser
+      run: uv run playwright install --with-deps chromium
+
+    - name: Run e2e tests
+      env:
+        TESTING: "1"
+        FLASK_SKIP_DOTENV: "1"
+      run: uv run pytest tests/e2e/ -v --tb=short
+
+    - uses: actions/upload-artifact@v4
+      if: failure()
+      with:
+        name: playwright-results
+        path: |
+          test-results/
+          .pytest_cache/
+        retention-days: 30

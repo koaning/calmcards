@@ -1,0 +1,540 @@
+{% extends "base.html" %}
+
+{% block title %}CalmCards{% endblock %}
+
+{% block head %}
+<meta name="description" content="A personal spaced repetition flashcard app built with Flask, SQLite, and FSRS. One Linux server, one SQLite file, no external services.">
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    // Highlight fenced code blocks in the prose body (outside the live card deck).
+    if (typeof hljs !== 'undefined') {
+      document.querySelectorAll('.prose pre code').forEach(function (block) {
+        try { hljs.highlightElement(block); } catch (e) { /* noop */ }
+      });
+    }
+
+    // Same copy-to-clipboard button used on /docs pages.
+    document.querySelectorAll('.prose pre').forEach(function (pre) {
+      if (pre.querySelector('.copy-code-btn')) return;
+      pre.classList.add('group');
+      pre.style.position = 'relative';
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'copy-code-btn absolute top-2 right-2 text-xs px-2 py-1 rounded-md bg-neutral-200/80 dark:bg-neutral-700/80 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-300 dark:hover:bg-neutral-600 transition-colors';
+      btn.textContent = 'Copy';
+      btn.addEventListener('click', function () {
+        var code = pre.querySelector('code');
+        var text = (code ? code.innerText : pre.innerText).replace(/\n$/, '');
+        navigator.clipboard.writeText(text).then(function () {
+          btn.textContent = 'Copied';
+          setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+        }).catch(function () {
+          btn.textContent = 'Failed';
+          setTimeout(function () { btn.textContent = 'Copy'; }, 1500);
+        });
+      });
+      pre.appendChild(btn);
+    });
+  });
+</script>
+{% endblock %}
+
+{% block content %}
+<div class="container mx-auto max-w-2xl px-4 py-10 sm:py-14">
+
+  <header class="text-center mb-10">
+    <h1 class="font-serif text-5xl sm:text-6xl font-semibold tracking-tight text-neutral-900 dark:text-neutral-100">CalmCards</h1>
+    <p class="mt-3 text-lg text-neutral-600 dark:text-neutral-400">Your mind is like a muscle. It likes the exercise.</p>
+    <img src="{{ url_for('static', filename='images/hands-and-deck.webp') }}"
+         alt="Two hands reaching for a deck of flashcards"
+         width="1496" height="685"
+         class="w-full max-w-xl mx-auto mt-8 dark:invert select-none">
+  </header>
+
+  <div class="prose max-w-none">
+    <p>A personal spaced repetition flashcard app built with Flask and SQLite, meant to be self-hosted on a single Linux server.</p>
+
+    <ul>
+      <li><strong>Minimal by default:</strong> One Python process, one SQLite file, local media folder, no external services, no telemetry, no public sign-up.</li>
+      <li><strong>FSRS scheduling:</strong> Reviews are scheduled with <a href="https://github.com/open-spaced-repetition/py-fsrs" target="_blank" rel="noopener">FSRS</a> instead of fixed intervals.</li>
+      <li><strong>Expressive Markdown cards:</strong> Code blocks, <code>&lt;terminal&gt;</code> snippets, KaTeX math, <code>&lt;fret-board&gt;</code> chords, drag-and-drop images, and unlabeled <code>&lt;geojson&gt;</code> maps.</li>
+      <li><strong>Bulk import &amp; export:</strong> Load or dump your whole library as JSON, script it with the <a href="/docs/cli"><code>calmcards</code> CLI</a>, or use the full <a href="/docs/api">REST API</a>.</li>
+      <li><strong>Study from anywhere:</strong> Fast keyboard-driven web UI, <code>calmcards review</code> TUI over SSH, and more in the <a href="/docs">docs</a>.</li>
+      <li><strong>Easy to install:</strong> Point your coding agent at <a href="/llms.txt"><code>/llms.txt</code></a> or follow the steps below.</li>
+    </ul>
+
+    <p>This is what practice looks like:</p>
+  </div>
+
+  <!-- Live stacked review deck (same Alpine + CSS stack as templates/practice_session.html) -->
+  <div class="mt-4 mb-12"
+       x-data="landingDeck()"
+       x-init="init()"
+       @keydown.window="handleKey($event)">
+
+    <div class="mb-4">
+      <div class="flex justify-between items-center mb-2">
+        <span class="text-xs font-medium text-neutral-500 dark:text-neutral-400" x-text="`Progress: ${cardsCompleted} / ${totalCards}`">Progress: 0 / 5</span>
+        <span class="text-xs font-medium text-neutral-500 dark:text-neutral-400" x-text="`Remaining: ${remainingCards}`">Remaining: 5</span>
+      </div>
+      <div class="w-full bg-neutral-100 dark:bg-neutral-800 rounded-full h-1.5 overflow-hidden">
+        <div class="bg-neutral-600 dark:bg-neutral-400 h-1.5 rounded-full transition-all duration-500 ease-in-out"
+             :style="`width: ${progressPercent}%`">
+        </div>
+      </div>
+    </div>
+
+    <template x-if="sessionComplete">
+      <div class="finish w-full bg-white dark:bg-neutral-900 rounded-lg border border-neutral-200 dark:border-neutral-800 p-8 min-h-[390px] flex flex-col items-center justify-center text-center"
+           style="box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .18);">
+        <svg class="lifter w-52 h-auto text-neutral-800 dark:text-neutral-200" viewBox="0 0 240 200" role="img" aria-label="A happy brain lifting a barbell">
+          <g fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+            <ellipse cx="120" cy="186" rx="52" ry="6" fill="currentColor" stroke="none" opacity=".08"/>
+            <path d="M106 150 l-6 26 h-11 M134 150 l6 26 h11"/>
+            <!-- arms, barbell and hands move together; arms start inside the brain so they never detach -->
+            <g class="lift">
+              <path d="M92 118 C64 104 58 74 70 44 M148 118 C176 104 182 74 170 44"/>
+              <path d="M34 44 H206" stroke-width="5"/>
+              <rect x="38" y="20" width="14" height="48" rx="3" fill="currentColor"/>
+              <rect x="26" y="28" width="10" height="32" rx="3" fill="currentColor"/>
+              <rect x="188" y="20" width="14" height="48" rx="3" fill="currentColor"/>
+              <rect x="204" y="28" width="10" height="32" rx="3" fill="currentColor"/>
+              <circle cx="70" cy="44" r="6.5" class="skin"/>
+              <circle cx="170" cy="44" r="6.5" class="skin"/>
+            </g>
+            <g class="brain">
+              <path class="skin" d="M72 124 C60 100 78 84 96 90 C100 72 126 70 133 86 C147 72 174 80 169 101 C188 106 187 137 169 141 C166 160 140 164 128 153 C117 166 89 163 88 149 C68 151 60 136 72 124 Z"/>
+              <path d="M121 87 C114 104 127 120 119 152" stroke-width="2.5"/>
+              <path d="M86 108 c8 -7 16 4 23 -2 M137 99 c6 6 14 -2 21 4 M90 138 c6 4 12 -4 18 0 M140 136 c6 -5 14 3 21 -2" stroke-width="2.5"/>
+              <path d="M101 120 q5 -6 10 0 M129 120 q5 -6 10 0"/>
+              <path d="M111 129 q9 8 18 0"/>
+              <ellipse cx="97" cy="128" rx="5" ry="3" fill="#f43f5e" stroke="none" opacity=".35"/>
+              <ellipse cx="143" cy="128" rx="5" ry="3" fill="#f43f5e" stroke="none" opacity=".35"/>
+            </g>
+            <path class="sweat" d="M186 86 q5 9 0 13 q-5 -4 0 -13 Z" fill="#7dd3fc" stroke-width="2"/>
+          </g>
+        </svg>
+        <p class="mt-4 font-serif text-2xl font-semibold text-neutral-900 dark:text-neutral-100">Set complete.</p>
+        <p class="mt-1 text-sm text-neutral-500 dark:text-neutral-400"
+           x-text="`${totalCards} cards, ${reps} reps. Same time tomorrow?`"></p>
+        <button @click="reset()"
+                class="mt-6 bg-gray-700 hover:bg-gray-800 dark:bg-gray-600 dark:hover:bg-gray-500 text-white text-sm font-medium px-5 py-2 rounded-md transition-colors">
+          Deal again
+        </button>
+      </div>
+    </template>
+
+    <template x-if="!sessionComplete">
+      <div class="deck select-none" x-ref="deckEl">
+        <template x-for="(card, i) in visibleCards" :key="card.id">
+          <div class="deck-card"
+               :style="cardStyle(card)"
+               :data-top="card === currentCard"
+               :data-exiting="card.exiting"
+               :data-card-id="card.id"
+               x-init="$nextTick(() => renderCard($el, card))">
+
+            <button @click.stop="card === currentCard && toggleFlag()"
+                    class="flag"
+                    :class="card.flagged ? 'text-orange-500 dark:text-orange-400' : 'text-neutral-300 dark:text-neutral-600 hover:text-neutral-400 dark:hover:text-neutral-500'"
+                    :title="card.flagged ? 'Unflag' : 'Flag'">&#9873;</button>
+
+            <!-- Front -->
+            <div class="face" x-show="card === currentCard && !showBack">
+              <div class="face-label">Front</div>
+              <div class="face-body card-text markdown-body font-serif card-content"
+                   data-face="prompt"
+                   @click="card === currentCard && toggleCard()"></div>
+              <div class="face-actions" x-show="card === currentCard">
+                <button @click.stop="toggleCard()"
+                        class="show-answer-btn bg-gray-700 hover:bg-gray-800 dark:bg-gray-600 dark:hover:bg-gray-500 text-white font-medium px-6 py-2.5 rounded-md transition-colors">
+                  Show Answer
+                </button>
+                <p class="hint"><kbd>Space</kbd> to show answer &middot; <kbd>f</kbd> to flag</p>
+              </div>
+            </div>
+
+            <!-- Back -->
+            <div class="face face-answer" x-show="card === currentCard && showBack" x-cloak>
+              <div class="face-label">Back</div>
+              <div class="face-body card-text markdown-body font-serif card-content"
+                   data-face="answer"
+                   @click="toggleCard()"></div>
+              <div class="face-actions">
+                <div class="grade-row">
+                  <button @click.stop="submitRating('Again')" class="grade-btn bg-red-500 hover:bg-red-600 dark:bg-red-600 dark:hover:bg-red-500">
+                    <span>Again</span><span class="kbdhint">1</span>
+                  </button>
+                  <button @click.stop="submitRating('Hard')" class="grade-btn bg-orange-500 hover:bg-orange-600 dark:bg-orange-600 dark:hover:bg-orange-500">
+                    <span>Hard</span><span class="kbdhint">2</span>
+                  </button>
+                  <button @click.stop="submitRating('Good')" class="grade-btn bg-yellow-500 hover:bg-yellow-600 dark:bg-yellow-600 dark:hover:bg-yellow-500">
+                    <span>Good</span><span class="kbdhint">3</span>
+                  </button>
+                  <button @click.stop="submitRating('Easy')" class="grade-btn bg-green-500 hover:bg-green-600 dark:bg-green-600 dark:hover:bg-green-500">
+                    <span>Easy</span><span class="kbdhint">4</span>
+                  </button>
+                </div>
+                <p class="hint"><kbd>1</kbd>&ndash;<kbd>4</kbd> to grade &middot; <kbd>&larr;</kbd> = Again</p>
+              </div>
+            </div>
+
+          </div>
+        </template>
+      </div>
+    </template>
+  </div>
+
+  <div class="prose max-w-none">
+    <h2>Self-host</h2>
+    <p>Try it locally first:</p>
+<pre><code class="language-bash">git clone https://github.com/koaning/calmcards.git &amp;&amp; cd calmcards
+uv run calmcards init    # create the database and your account
+uv run calmcards serve   # http://127.0.0.1:5000</code></pre>
+
+    <p>To run it on a server, point an HTTPS reverse proxy (e.g. Caddy) at <code>127.0.0.1:8080</code>, then deploy over SSH and create your account:</p>
+<pre><code class="language-bash">DEPLOY_HOST=user@cards.example.com make deploy
+ssh -t user@cards.example.com 'cd ~/calmcards &amp;&amp; uv run calmcards init'</code></pre>
+
+    <p class="text-sm text-neutral-500 dark:text-neutral-400 mt-8">
+      Full install notes: <a href="/llms.txt"><code>/llms.txt</code></a> &middot;
+      Card syntax, CLI &amp; API: <a href="/docs">Docs</a> &middot;
+      Source: <a href="https://github.com/koaning/calmcards" target="_blank" rel="noopener">GitHub</a>
+    </p>
+  </div>
+
+</div>
+
+<script id="demo-cards-data" type="application/json">{{ demo_cards_json | safe }}</script>
+<script>
+const P = {
+  visible: 3,
+  peekY: 18,
+  peekScale: 0.05,
+  peekOpacity: 0.10,
+  settleMs: 400,
+  exitOutMs: 170, exitOutX: 80, exitOutRot: 8, exitHoldMs: 120, exitFadeMs: 300,
+  reqOutMs: 170, reqOutX: -80, reqOutRot: -8, reqHoldMs: 120,
+  reqUnderMs: 320, reqX: -28, reqY: 96, reqScale: 0.8, reqRot: -4,
+};
+
+function landingDeck() {
+  const initialCards = JSON.parse(document.getElementById('demo-cards-data').textContent);
+  return {
+    totalCards: initialCards.length,
+    cardsCompleted: 0,
+    reps: 0,
+    queue: [],
+    showBack: false,
+    sessionComplete: false,
+
+    get currentCard() {
+      return this.queue.find(c => !c.exiting) || null;
+    },
+
+    get visibleCards() {
+      return this.queue.slice(0, P.visible + 1);
+    },
+
+    effectiveDepth(card) {
+      const idx = this.queue.indexOf(card);
+      let d = 0;
+      for (let k = 0; k < idx; k++) if (!this.queue[k].exiting) d++;
+      return d;
+    },
+
+    get remainingCards() {
+      return Math.max(0, this.totalCards - this.cardsCompleted);
+    },
+
+    get progressPercent() {
+      return this.totalCards > 0 ? Math.round((this.cardsCompleted / this.totalCards) * 100) : 0;
+    },
+
+    cardStyle(card) {
+      let s = `--depth:${this.effectiveDepth(card)}`;
+      if (card.exiting === 'req-under') {
+        const d = card.reqDepth || 0;
+        let x, y, scale, rot, op;
+        if (card.reqCase === 2) {
+          x = 0; y = 0; scale = 1; rot = 0; op = 1;
+        } else if (card.reqCase === 3) {
+          x = 0; rot = 0;
+          y = d * P.peekY;
+          scale = 1 - d * P.peekScale;
+          op = 1 - d * P.peekOpacity;
+        } else {
+          x = P.reqX; y = P.reqY; scale = P.reqScale; rot = P.reqRot; op = 0;
+        }
+        s += `;--land-x:${x}%;--land-y:${y}px;--land-scale:${scale};--land-rot:${rot}deg;--land-op:${op}`;
+      }
+      return s;
+    },
+
+    renderCard(el, card) {
+      if (!window.renderCardContent) return;
+      window.renderCardContent(el.querySelector('[data-face="prompt"]'), card.prompt);
+      window.renderCardContent(el.querySelector('[data-face="answer"]'), card.answer);
+    },
+
+    init() {
+      this.reset();
+    },
+
+    reset() {
+      this.cardsCompleted = 0;
+      this.reps = 0;
+      this.showBack = false;
+      this.sessionComplete = false;
+      this.queue = initialCards.map((c, idx) => ({
+        ...c,
+        id: `${c.id}-${Date.now()}-${idx}`,
+        flagged: false,
+        exiting: null,
+      }));
+    },
+
+    toggleCard() {
+      this.showBack = !this.showBack;
+    },
+
+    toggleFlag() {
+      const card = this.currentCard;
+      if (card) card.flagged = !card.flagged;
+    },
+
+    submitRating(rating) {
+      const card = this.currentCard;
+      if (!card || card.exiting) return;
+      this.showBack = false;
+      this.reps++;
+      if (rating === 'Again') this.requeue(card);
+      else this.dismiss(card);
+    },
+
+    requeue(card) {
+      const ahead = this.queue.filter(c => c !== card && !c.exiting).length;
+      card.reqDepth = ahead;
+      card.reqCase = ahead === 0 ? 2 : (ahead <= P.visible ? 3 : 1);
+      card.exiting = 'req-out';
+      const { reqOutMs: outMs, reqHoldMs: holdMs, reqUnderMs: underMs } = P;
+
+      setTimeout(() => {
+        if (card.exiting === 'req-out') card.exiting = 'req-under';
+      }, outMs + holdMs);
+      setTimeout(() => {
+        const i = this.queue.indexOf(card);
+        if (i !== -1) {
+          this.queue.splice(i, 1);
+          card.exiting = null;
+          card.reqDepth = undefined;
+          card.reqCase = undefined;
+          this.queue.push(card);
+        }
+      }, outMs + holdMs + underMs);
+    },
+
+    dismiss(card) {
+      this.cardsCompleted++;
+      const isFinal = this.cardsCompleted === this.totalCards;
+      const { exitOutMs: outMs, exitHoldMs: holdMs, exitFadeMs: fadeMs } = P;
+      card.exiting = 'done-out';
+
+      setTimeout(() => {
+        if (card.exiting === 'done-out') card.exiting = 'done-fade';
+      }, outMs + holdMs);
+      setTimeout(() => {
+        const i = this.queue.indexOf(card);
+        if (i !== -1) this.queue.splice(i, 1);
+        if (isFinal) this.sessionComplete = true;
+      }, outMs + holdMs + fadeMs);
+    },
+
+    handleKey(e) {
+      if (e.metaKey || e.ctrlKey || e.altKey || this.sessionComplete) return;
+      const active = document.activeElement;
+      if (active && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(active.tagName) && !this.$refs.deckEl?.contains(active)) return;
+      const deckEl = this.$refs.deckEl;
+      if (!deckEl) return;
+      const rect = deckEl.getBoundingClientRect();
+      if (rect.top > window.innerHeight * 0.75 || rect.bottom < window.innerHeight * 0.25) return;
+
+      const key = e.key || e.code;
+      if (key === ' ' || key === 'Space' || key === 'Spacebar') {
+        e.preventDefault();
+        this.toggleCard();
+        return;
+      }
+      if (key === 'f' || key === 'KeyF') {
+        e.preventDefault();
+        this.toggleFlag();
+        return;
+      }
+      if (this.showBack) {
+        if (key === 'ArrowLeft' || key === 'Left') {
+          e.preventDefault();
+          this.submitRating('Again');
+          return;
+        }
+        const ratingMap = { '1': 'Again', '2': 'Hard', '3': 'Good', '4': 'Easy' };
+        if (ratingMap[key]) {
+          e.preventDefault();
+          this.submitRating(ratingMap[key]);
+        }
+      }
+    },
+  };
+}
+</script>
+
+<style>
+  html { color-scheme: light; }
+  html.dark { color-scheme: dark; }
+  [x-cloak] { display: none !important; }
+
+  .deck {
+    --card-h: 390px;
+    position: relative;
+    height: calc(var(--card-h) + 56px);
+    perspective: 1400px;
+  }
+  @media (max-width: 639px) {
+    .deck { --card-h: 410px; }
+  }
+
+  .deck-card {
+    position: absolute;
+    left: 0; right: 0; top: 0;
+    height: var(--card-h);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    background: #fff;
+    border: 1px solid rgb(229 229 229);
+    border-radius: 0.5rem;
+    box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .18);
+    padding: 1.25rem;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+
+    --scale: calc(1 - var(--depth) * var(--peek-scale, .05));
+    --y: calc(var(--depth) * var(--peek-y, 18px));
+    transform-origin: center bottom;
+    opacity: calc(1 - var(--depth) * var(--peek-opacity, .10));
+    transform: translate3d(0, var(--y), 0) scale(var(--scale));
+    transition: transform var(--settle-ms, 400ms) var(--settle-ease, cubic-bezier(.22, 1, .36, 1)),
+                opacity var(--settle-ms, 400ms) var(--settle-ease, ease);
+    z-index: calc(100 - var(--depth));
+    will-change: transform;
+  }
+  .dark .deck-card { background: rgb(23 23 23); border-color: rgb(38 38 38); }
+  @media (min-width: 640px) { .deck-card { padding: 2rem; } }
+  .deck-card:not([data-top="true"]) { pointer-events: none; }
+
+  .deck-card[data-exiting="done-out"] {
+    z-index: 200;
+    transition: transform var(--exitout-ms, 170ms) var(--exit-ease, cubic-bezier(.4, 0, 1, 1));
+    transform: translate3d(var(--exitout-x, 80%), 0, 0) rotate(var(--exitout-rot, 8deg));
+    pointer-events: none;
+  }
+  .deck-card[data-exiting="done-fade"] {
+    z-index: 200;
+    transition: opacity var(--exitfade-ms, 300ms) var(--exit-ease, ease);
+    transform: translate3d(var(--exitout-x, 80%), 0, 0) rotate(var(--exitout-rot, 8deg));
+    opacity: 0;
+    pointer-events: none;
+  }
+  .deck-card[data-exiting="req-out"] {
+    z-index: 200;
+    transition: transform var(--reqout-ms, 170ms) var(--exit-ease, cubic-bezier(.4, 0, 1, 1));
+    transform: translate3d(var(--reqout-x, -80%), 0, 0) rotate(var(--reqout-rot, -8deg));
+    pointer-events: none;
+  }
+  .deck-card[data-exiting="req-under"] {
+    z-index: 0;
+    transition: transform var(--requnder-ms, 320ms) var(--exit-ease, cubic-bezier(.4, 0, .3, 1)),
+                opacity var(--fade-ms, 300ms) var(--exit-ease, ease);
+    transform: translate3d(var(--land-x, -28%), var(--land-y, 96px), 0) scale(var(--land-scale, .8)) rotate(var(--land-rot, -4deg));
+    opacity: var(--land-op, 0);
+    pointer-events: none;
+  }
+
+  .face { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+  .face-answer { animation: face-in 180ms cubic-bezier(.22, 1, .36, 1); }
+  @keyframes face-in { from { opacity: 0; transform: translateY(4px); } }
+  .face-label {
+    font-size: .75rem; font-weight: 600; letter-spacing: .04em;
+    text-transform: uppercase; color: rgb(115 115 115); margin-bottom: .75rem;
+  }
+  .dark .face-label { color: rgb(163 163 163); }
+
+  kbd {
+    background-color: #f7f7f7;
+    border: 1px solid #ddd;
+    border-radius: 3px;
+    box-shadow: 0 1px 0 rgba(0,0,0,0.1);
+    color: #333;
+    display: inline-block;
+    font-size: 0.85em;
+    font-family: 'JetBrains Mono', monospace;
+    line-height: 1;
+    padding: 2px 4px;
+  }
+  .dark kbd {
+    background-color: #333;
+    border-color: #555;
+    color: #f7f7f7;
+    box-shadow: 0 1px 0 rgba(255,255,255,0.1);
+  }
+
+  .face-body { flex: 1 1 auto; overflow-y: auto; cursor: pointer; }
+  .face-body img { display: block; margin: .75rem auto 0; max-height: 150px; width: auto; }
+
+  .face-actions {
+    flex-shrink: 0; margin-top: 1rem;
+    display: flex; flex-direction: column; align-items: center; gap: .6rem;
+  }
+  .hint { font-size: .72rem; color: rgb(115 115 115); text-align: center; }
+  .dark .hint { color: rgb(163 163 163); }
+  @media (max-width: 640px) { .hint { display: none; } }
+
+  .grade-row { display: flex; gap: .6rem; width: 100%; }
+  .grade-btn {
+    display: flex; align-items: center; gap: .4rem;
+    flex: 1 1 0; justify-content: center;
+    color: #fff; font-weight: 500;
+    padding: .6rem .5rem; border-radius: .5rem;
+    transition: background-color .15s ease;
+  }
+  .grade-btn .kbdhint {
+    font-size: .7rem; opacity: .8;
+    background: rgba(255, 255, 255, .2);
+    padding: .05rem .35rem; border-radius: .25rem;
+  }
+  @media (max-width: 639px) {
+    .show-answer-btn { width: 100%; min-height: 3rem; }
+    .grade-row { gap: .4rem; }
+    .grade-btn { min-width: 0; min-height: 3rem; padding: .5rem .25rem; }
+    .grade-btn .kbdhint { display: none; }
+  }
+
+  /* Finish screen: pop in, then the brain does three reps and rests. */
+  .finish { animation: finish-in 260ms cubic-bezier(.22, 1, .36, 1); }
+  @keyframes finish-in { from { opacity: 0; transform: scale(.96); } }
+  .lifter .skin { fill: #fbd5dc; }
+  .dark .lifter .skin { fill: #7f4a55; }
+  .lifter .lift { animation: rep 1.1s cubic-bezier(.45, 0, .55, 1) 300ms 3; }
+  .lifter .brain { transform-box: fill-box; transform-origin: 50% 100%; animation: strain 1.1s cubic-bezier(.45, 0, .55, 1) 300ms 3; }
+  .lifter .sweat { opacity: 0; animation: sweat 1.1s ease-out 1.4s 2; }
+  @keyframes rep { 50% { transform: translateY(14px); } }
+  @keyframes strain { 50% { transform: scale(1.03, .96); } }
+  @keyframes sweat { 20% { opacity: 1; } 100% { opacity: 0; transform: translate(4px, 14px); } }
+
+  .flag { position: absolute; top: .75rem; right: .75rem; z-index: 2; font-size: 1.15rem; line-height: 1; cursor: pointer; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .deck-card, .deck-card[data-exiting] { transition-duration: .01ms !important; }
+    .face-answer, .finish, .lifter .lift, .lifter .brain, .lifter .sweat { animation: none; }
+  }
+</style>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/card-content.css') }}">
+{% endblock %}

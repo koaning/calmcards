@@ -1,0 +1,26 @@
+{
+  "worktree": {
+    "setup": [
+      "uv sync",
+      "if [ -n \"${PASEO_SOURCE_CHECKOUT_PATH:-}\" ] && [ -f \"$PASEO_SOURCE_CHECKOUT_PATH/.env\" ] && [ ! -f .env ]; then cp \"$PASEO_SOURCE_CHECKOUT_PATH/.env\" .env; fi"
+    ]
+  },
+  "scripts": {
+    "web": {
+      "type": "service",
+      "command": "TRUSTED_PROXY_COUNT=1 make serve-local PORT=$PASEO_PORT"
+    },
+    "test": {
+      "command": "make test"
+    },
+    "test-js": {
+      "command": "make test-js"
+    },
+    "test-e2e": {
+      "command": "make test-e2e"
+    },
+    "lint": {
+      "command": "uv run ruff check ."
+    }
+  }
+}

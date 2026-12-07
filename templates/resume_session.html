@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Resume Practice{% endblock %}
+{% block content %}
+<div class="max-w-md mx-auto mt-12 bg-white dark:bg-gray-800 rounded-lg shadow p-8">
+  <h2 class="text-2xl font-bold mb-6 text-center text-blue-600 dark:text-blue-400">Resume Practice?</h2>
+
+  <p class="mb-4 text-gray-700 dark:text-gray-300">
+    You have an unfinished practice session that was last active
+    {% if session.last_activity %}
+      {% set minutes_ago = ((session.last_activity.replace(tzinfo=None) - session.start_time.replace(tzinfo=None)).total_seconds() / 60)|int %}
+      {% if minutes_ago < 60 %}
+        {{ minutes_ago }} minute{% if minutes_ago != 1 %}s{% endif %} ago.
+      {% else %}
+        {% set hours_ago = (minutes_ago / 60)|int %}
+        {{ hours_ago }} hour{% if hours_ago != 1 %}s{% endif %} ago.
+      {% endif %}
+    {% else %}
+      recently.
+    {% endif %}
+  </p>
+
+  <p class="mb-6 text-gray-700 dark:text-gray-300">
+    Progress: {{ session.cards_completed }} / {{ session.total_cards }} cards completed
+  </p>
+
+  <div class="space-y-4">
+    <a href="{{ url_for('practice.practice_session', token=session.session_token) }}"
+       class="block w-full bg-blue-600 dark:bg-blue-700 hover:bg-blue-700 dark:hover:bg-blue-600 text-white font-semibold py-2 rounded transition text-center">
+      Resume Session
+    </a>
+
+    <a href="{{ url_for('practice.start_practice_session') }}"
+       class="block w-full bg-gray-300 dark:bg-gray-700 hover:bg-gray-400 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-200 font-semibold py-2 rounded transition text-center">
+      Start New Session
+    </a>
+  </div>
+
+  <div class="mt-6 text-center">
+    <a href="{{ url_for('card.view_cards') }}" class="text-blue-600 dark:text-blue-400 hover:underline">Back to Cards</a>
+  </div>
+</div>
+{% endblock %}

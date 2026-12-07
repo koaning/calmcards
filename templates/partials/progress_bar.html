@@ -1,0 +1,51 @@
+<!-- Session progress -->
+<div id="progress-bar-container">
+  <div class="flex justify-between items-center mb-2">
+    <span class="text-sm font-medium text-gray-600 dark:text-gray-400" id="progress-text">Progress: {{ progress.completed }} / {{ progress.total }}</span>
+    <span class="text-sm font-medium text-gray-600 dark:text-gray-400" id="remaining-text">Remaining: {{ progress.remaining }}</span>
+  </div>
+  <div class="w-full bg-gray-100 dark:bg-gray-700 rounded-full h-1.5 overflow-hidden">
+    <div id="progress-bar-fill" 
+         class="bg-gray-600 dark:bg-gray-400 h-1.5 rounded-full transition-all duration-500 ease-in-out" 
+         style="width: {{ (progress.completed / progress.total * 100)|round }}%;">
+    </div>
+  </div>
+</div>
+
+<script>
+  // Listen for the update-progress event (legacy)
+  document.body.addEventListener('update-progress', function(event) {
+    updateProgressBar(event.detail);
+  });
+
+  // Listen for the HTMX trigger event
+  document.body.addEventListener('htmx:afterOnLoad', function(evt) {
+    const triggerHeader = evt.detail.xhr.getResponseHeader('HX-Trigger');
+    if (triggerHeader) {
+      try {
+        const triggers = JSON.parse(triggerHeader);
+        if (triggers.updateProgress) {
+          updateProgressBar(triggers.updateProgress);
+        }
+      } catch (e) {
+        console.error('Error parsing HX-Trigger header:', e);
+      }
+    }
+  });
+
+  // Function to update the progress bar
+  function updateProgressBar(progressData) {
+    if (progressData) {
+      // Update the progress text
+      document.getElementById('progress-text').textContent = `Progress: ${progressData.completed} / ${progressData.total}`;
+      document.getElementById('remaining-text').textContent = `Remaining: ${progressData.remaining}`;
+      
+      // Update the progress bar width with animation
+      const progressBar = document.getElementById('progress-bar-fill');
+      if (progressBar) {
+        const percent = (progressData.completed / progressData.total * 100).toFixed(0);
+        progressBar.style.width = `${percent}%`;
+      }
+    }
+  }
+</script>

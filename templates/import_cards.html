@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Import Cards{% endblock %}
+{% block content %}
+<div class="max-w-md mx-auto mt-12 bg-white dark:bg-gray-800 rounded-lg shadow p-8">
+  <h2 class="text-2xl font-bold mb-6 text-center text-gray-800 dark:text-gray-200">Import Cards</h2>
+
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% if messages %}
+      <div class="mb-4">
+        {% for category, message in messages %}
+          <div class="{% if category == 'error' %}bg-red-100 dark:bg-red-900/30 border-red-500 text-red-700 dark:text-red-300{% elif category == 'warning' %}bg-yellow-100 dark:bg-yellow-900/30 border-yellow-500 text-yellow-700 dark:text-yellow-300{% elif category == 'success' %}bg-green-100 dark:bg-green-900/30 border-green-500 text-green-700 dark:text-green-300{% else %}bg-blue-100 dark:bg-blue-900/30 border-blue-500 text-blue-700 dark:text-blue-300{% endif %} border-l-4 p-4 rounded-r-lg mb-2 font-semibold" role="alert">
+            <p class="text-center">{{ message }}</p>
+          </div>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endwith %}
+
+  <form method="post" enctype="multipart/form-data" class="space-y-5">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+    <div>
+      <label for="deckFile" class="block text-gray-700 dark:text-gray-300 mb-2">Choose JSON file</label>
+      <div class="relative">
+        <input type="file" id="deckFile" name="file" accept="application/json" required
+               class="absolute inset-0 w-full h-full opacity-0 z-10 cursor-pointer"
+               onchange="updateFileLabel(this)">
+        <div class="flex items-center">
+          <button type="button"
+                  class="px-4 py-2 bg-gray-700 dark:bg-gray-600 hover:bg-gray-800 dark:hover:bg-gray-500 text-white font-medium rounded transition">
+            Browse Files
+          </button>
+          <span id="fileLabel" class="ml-3 text-gray-600 dark:text-gray-400 text-sm">No file selected</span>
+        </div>
+      </div>
+      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">Select a JSON file containing your cards</p>
+    </div>
+
+    <div>
+      <label for="importTag" class="block text-gray-700 dark:text-gray-300 mb-2">Tag for imported cards (Optional)</label>
+      <input class="w-full px-4 py-2 border rounded focus:outline-none focus:ring-2 focus:ring-gray-400 dark:bg-gray-700 dark:border-gray-600 dark:text-white"
+             type="text" id="importTag" name="import_tag" placeholder="Leave empty to use deck_name from file">
+      <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">All imported cards will be tagged with this name</p>
+    </div>
+
+    <button type="submit" class="w-full bg-gray-700 dark:bg-gray-600 hover:bg-gray-800 dark:hover:bg-gray-500 text-white font-semibold py-2 rounded transition">Import Cards</button>
+  </form>
+
+  <div class="mt-6 text-center">
+    <a href="{{ url_for('card.view_cards') }}" class="text-gray-700 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200">Back to Cards</a>
+  </div>
+</div>
+
+<script>
+  function updateFileLabel(input) {
+    const fileLabel = document.getElementById('fileLabel');
+    if (input.files && input.files[0]) {
+      fileLabel.textContent = input.files[0].name;
+    } else {
+      fileLabel.textContent = 'No file selected';
+    }
+  }
+</script>
+{% endblock %}

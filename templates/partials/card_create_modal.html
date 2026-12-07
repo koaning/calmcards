@@ -1,0 +1,153 @@
+{% from "partials/icons.html" import icon %}
+{# Shared create modal. Expects parent Alpine component to expose:
+   creating, createPreviewEnabled, newFront, newBack, newTags, newTagsDraft,
+   newTagDropdownOpen, newTagActiveIndex, newTagFiltered, saveStatus,
+   initCreatePreviewPreference, toggleCreatePreview, renderCreatePreview,
+   onChipTagKeydown, removeNewTag, addNewTagSuggestion, commitNewTagDraft,
+   saveNewCard, cancelCreate. #}
+<div x-show="creating" x-cloak
+     x-init="initCreatePreviewPreference()"
+     class="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-8"
+     @click.self="cancelCreate()"
+     data-testid="card-create-modal">
+  <div class="my-auto w-full rounded-md border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-700 dark:bg-neutral-900 sm:p-6"
+       :class="createPreviewEnabled ? 'max-w-5xl' : 'max-w-2xl'">
+    <div class="mb-4 flex items-center justify-between gap-3">
+      <div class="text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">New card</div>
+      <label class="inline-flex items-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-300">
+        <span>Preview</span>
+        <button type="button"
+                role="switch"
+                :aria-checked="createPreviewEnabled.toString()"
+                @click="toggleCreatePreview()"
+                class="relative inline-flex h-5 w-9 items-center rounded-full border transition-colors"
+                :class="createPreviewEnabled ? 'border-green-600 bg-green-600' : 'border-zinc-300 bg-zinc-200 dark:border-zinc-600 dark:bg-zinc-700'"
+                data-testid="card-create-preview-toggle">
+          <span class="inline-block size-4 rounded-full bg-white shadow transition-transform"
+                :class="createPreviewEnabled ? 'translate-x-4' : 'translate-x-0.5'"></span>
+        </button>
+      </label>
+    </div>
+
+    <div class="grid gap-5" :class="createPreviewEnabled ? 'lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.9fr)]' : 'grid-cols-1'">
+      <div class="card-form-fields flex flex-col gap-3">
+        <div>
+          <div class="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">Front</div>
+          <textarea data-image-drop x-model="newFront"
+                    x-ref="newFrontInput"
+                    @input.debounce.300ms="renderCreatePreview('front')"
+                    rows="5"
+                    name="front"
+                    placeholder="Question or prompt&hellip;"
+                    class="card-form-editor-box w-full resize-none rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-sm leading-6 text-zinc-900 transition-colors placeholder-zinc-400 focus:border-green-500/60 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-800/50 dark:text-zinc-100 dark:placeholder-zinc-600 dark:focus:bg-zinc-900"></textarea>
+        </div>
+        <div>
+          <div class="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">Back</div>
+          <textarea data-image-drop x-model="newBack"
+                    @input.debounce.300ms="renderCreatePreview('back')"
+                    rows="5"
+                    name="back"
+                    placeholder="Answer&hellip;"
+                    class="card-form-editor-box w-full resize-none rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 font-mono text-sm leading-6 text-zinc-900 transition-colors placeholder-zinc-400 focus:border-green-500/60 focus:bg-white focus:outline-none dark:border-zinc-700 dark:bg-zinc-800/50 dark:text-zinc-100 dark:placeholder-zinc-600 dark:focus:bg-zinc-900"></textarea>
+        </div>
+        <div class="relative">
+          <div class="mb-1.5 flex items-baseline gap-2">
+            <span class="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">Tags</span>
+            <span class="text-[10px] text-zinc-400 dark:text-zinc-500">press comma or enter to add</span>
+          </div>
+          <div class="flex w-full cursor-text flex-wrap items-center gap-1 rounded-md border border-zinc-200 bg-zinc-50 px-2 py-1.5 transition-colors focus-within:border-green-500/60 focus-within:bg-white dark:border-zinc-700 dark:bg-zinc-800/50 dark:focus-within:bg-zinc-900"
+               data-testid="tag-field-new"
+               @click="$refs.newTagsDraftInput && $refs.newTagsDraftInput.focus()">
+            <template x-for="(tag, i) in newTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean)" :key="`${tag}-${i}`">
+              <span class="inline-flex items-center gap-0.5 rounded-sm bg-neutral-100 py-0.5 pl-2 pr-0.5 text-xs text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+                <span x-text="tag"></span>
+                <button type="button" @click.stop="removeNewTag(i)" class="px-1 leading-none text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200" aria-label="Remove tag">&times;</button>
+              </span>
+            </template>
+            <input type="text"
+                   x-model="newTagsDraft"
+                   x-ref="newTagsDraftInput"
+                   @keydown="onChipTagKeydown($event, 'new')"
+                   @input="newTagDropdownOpen = newTagsDraft.length > 0; newTagActiveIndex = -1"
+                   @focus="newTagDropdownOpen = newTagsDraft.length > 0"
+                   @blur="commitNewTagDraft(); setTimeout(() => { newTagDropdownOpen = false }, 100)"
+                   placeholder="add a tag&hellip;"
+                   aria-label="Add tag"
+                   class="min-w-[8ch] flex-1 bg-transparent font-mono text-sm placeholder-zinc-400 focus:outline-none dark:placeholder-zinc-600">
+          </div>
+          <div x-show="newTagDropdownOpen && newTagFiltered.length > 0" x-cloak
+               @mousedown.prevent
+               class="absolute left-0 right-0 top-full z-20 mt-1 max-h-64 overflow-y-auto overflow-hidden rounded-lg border border-zinc-950/10 bg-white shadow-lg dark:border-white/10 dark:bg-zinc-800">
+            <template x-for="(tag, i) in newTagFiltered" :key="tag">
+              <div data-testid="tag-suggestion"
+                   @click="addNewTagSuggestion(tag)"
+                   @mouseenter="newTagActiveIndex = i"
+                   :class="i === newTagActiveIndex ? 'bg-green-50 text-green-800 dark:bg-green-900/30 dark:text-green-200' : 'text-zinc-700 dark:text-zinc-200'"
+                   class="flex cursor-pointer items-center gap-1.5 px-3 py-1.5 text-sm">
+                <span class="text-zinc-400 dark:text-zinc-500">#</span>
+                <span x-text="tag"></span>
+              </div>
+            </template>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <button type="button" @click="saveNewCard(false)" class="inline-flex items-center gap-1.5 rounded-md bg-green-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-green-700">{{ icon('save', '4') }} Save</button>
+          <button type="button" @click="saveNewCard(true)" class="inline-flex items-center gap-1.5 rounded-md bg-green-600/80 px-3 py-1.5 text-sm font-medium text-white hover:bg-green-700">{{ icon('add-another', '4') }} Save &amp; add another</button>
+          <button type="button" @click="cancelCreate()" class="inline-flex items-center gap-1.5 rounded-md border border-zinc-950/10 bg-zinc-100 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-200 dark:border-white/10 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-600">Cancel <span class="ml-1 text-xs text-zinc-400">esc</span></button>
+          <span x-show="saveStatus" x-text="saveStatus" class="ml-2 text-xs text-green-600 dark:text-green-400"></span>
+        </div>
+      </div>
+
+      <div x-show="createPreviewEnabled" x-cloak class="card-form-preview grid min-w-0 gap-3 lg:grid-rows-[auto_auto_1fr]" data-testid="card-create-preview-panel">
+        <div class="min-w-0">
+          <div class="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">Front preview</div>
+          <div class="card-form-preview-box">
+            <div x-show="newFront.trim()" x-ref="newFrontPreview" data-card-preview="true" class="markdown-body text-sm text-zinc-900 dark:text-zinc-100 sm:text-base"></div>
+            <div x-show="!newFront.trim()" class="text-sm text-zinc-400 dark:text-zinc-500">Empty</div>
+          </div>
+        </div>
+        <div class="min-w-0">
+          <div class="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">Back preview</div>
+          <div class="card-form-preview-box">
+            <div x-show="newBack.trim()" x-ref="newBackPreview" data-card-preview="true" class="markdown-body text-sm text-zinc-900 dark:text-zinc-100 sm:text-base"></div>
+            <div x-show="!newBack.trim()" class="text-sm text-zinc-400 dark:text-zinc-500">Empty</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .card-form-editor-box,
+  .card-form-preview-box {
+    display: block;
+    height: 8.625rem;
+    min-height: 8.625rem;
+  }
+
+  .card-form-preview-box {
+    min-width: 0;
+    overflow: auto;
+    border-radius: 0.375rem;
+    border: 1px solid rgb(228 228 231);
+    background: rgb(250 250 250 / 0.85);
+    padding: 0.75rem;
+  }
+
+  .dark .card-form-preview-box {
+    border-color: rgb(63 63 70);
+    background: rgb(39 39 42 / 0.45);
+  }
+
+  .card-form-preview-box .markdown-body {
+    min-width: 0;
+    overflow-x: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .card-form-preview fret-board {
+    --fret-board-size: min(10rem, 100%);
+    --fret-board-m: 0.5rem auto;
+  }
+</style>

@@ -1,0 +1,65 @@
+{% from "partials/icons.html" import icon %}
+{# Inline card edit form. Expects parent Alpine component to expose:
+   editFront, editBack, editTags, editTagsDraft, $refs.editFrontInput, $refs.editTagsDraftInput,
+   editTagDropdownOpen, editTagActiveIndex, editTagFiltered, currentCard, saveStatus,
+   onChipTagKeydown, removeEditTag, addEditTagSuggestion, commitEditTagDraft,
+   saveEdit, cancelEdit, toggleFlag, deleteCard. #}
+<div class="flex flex-col grow gap-3">
+  <div class="text-xs font-medium text-zinc-500 dark:text-zinc-400 uppercase tracking-wide">Editing</div>
+  <div>
+    <div class="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400 mb-1.5">Front</div>
+    <textarea data-image-drop x-model="editFront" x-ref="editFrontInput" rows="5" placeholder="Question&hellip;" class="font-mono text-sm leading-6 w-full bg-zinc-50 dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 rounded-md px-3 py-2 resize-none focus:outline-none focus:border-green-500/60 focus:bg-white dark:focus:bg-zinc-900 placeholder-zinc-400 dark:placeholder-zinc-600 transition-colors"></textarea>
+  </div>
+  <div>
+    <div class="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400 mb-1.5">Back</div>
+    <textarea data-image-drop x-model="editBack" rows="5" placeholder="Answer&hellip;" class="font-mono text-sm leading-6 w-full bg-zinc-50 dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 rounded-md px-3 py-2 resize-none focus:outline-none focus:border-green-500/60 focus:bg-white dark:focus:bg-zinc-900 placeholder-zinc-400 dark:placeholder-zinc-600 transition-colors"></textarea>
+  </div>
+  <div class="relative">
+    <div class="flex items-baseline gap-2 mb-1.5">
+      <span class="text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400">Tags</span>
+      <span class="text-[10px] text-zinc-400 dark:text-zinc-500">press comma or enter to add</span>
+    </div>
+    <div class="flex flex-wrap items-center gap-1 w-full bg-zinc-50 dark:bg-zinc-800/50 border border-zinc-200 dark:border-zinc-700 rounded-md px-2 py-1.5 focus-within:border-green-500/60 focus-within:bg-white dark:focus-within:bg-zinc-900 transition-colors cursor-text" data-testid="tag-field-edit" @click="$refs.editTagsDraftInput && $refs.editTagsDraftInput.focus()">
+      <template x-for="(tag, i) in editTags.split(',').map(t => t.trim().toLowerCase()).filter(Boolean)" :key="`${tag}-${i}`">
+        <span class="inline-flex items-center gap-0.5 text-xs pl-2 pr-0.5 py-0.5 rounded-sm bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300">
+          <span x-text="tag"></span>
+          <button type="button" @click.stop="removeEditTag(i)" class="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 leading-none px-1" aria-label="Remove tag">&times;</button>
+        </span>
+      </template>
+      <input type="text" x-model="editTagsDraft" x-ref="editTagsDraftInput"
+        @keydown="onChipTagKeydown($event, 'edit')"
+        @input="editTagDropdownOpen = editTagsDraft.length > 0; editTagActiveIndex = -1"
+        @focus="editTagDropdownOpen = editTagsDraft.length > 0"
+        @blur="commitEditTagDraft(); setTimeout(() => { editTagDropdownOpen = false }, 100)"
+        placeholder="add a tag&hellip;"
+        aria-label="Add tag"
+        class="font-mono text-sm flex-1 min-w-[8ch] bg-transparent focus:outline-none placeholder-zinc-400 dark:placeholder-zinc-600">
+    </div>
+    <div x-show="editTagDropdownOpen && editTagFiltered.length > 0" x-cloak
+         @mousedown.prevent
+         class="absolute left-0 right-0 top-full mt-1 z-20 bg-white dark:bg-zinc-800 border border-zinc-950/10 dark:border-white/10 rounded-lg shadow-lg overflow-hidden max-h-64 overflow-y-auto">
+      <template x-for="(tag, i) in editTagFiltered" :key="tag">
+        <div data-testid="tag-suggestion"
+             @click="addEditTagSuggestion(tag)"
+             @mouseenter="editTagActiveIndex = i"
+             :class="i === editTagActiveIndex ? 'bg-green-50 dark:bg-green-900/30 text-green-800 dark:text-green-200' : 'text-zinc-700 dark:text-zinc-200'"
+             class="px-3 py-1.5 text-sm cursor-pointer flex items-center gap-1.5">
+          <span class="text-zinc-400 dark:text-zinc-500">#</span>
+          <span x-text="tag"></span>
+        </div>
+      </template>
+    </div>
+  </div>
+  <div class="flex items-center gap-2 mt-auto flex-wrap">
+    <button @click="saveEdit()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-green-600 text-white hover:bg-green-700">{{ icon('save', '4') }} Save</button>
+    <button @click="cancelEdit()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-zinc-100 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600 border border-zinc-950/10 dark:border-white/10">Cancel</button>
+    <button @click="toggleFlag()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md border transition-colors"
+      :class="currentCard.flagged ? 'bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 border-orange-300 dark:border-orange-700' : 'bg-zinc-100 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 border-zinc-950/10 dark:border-white/10 hover:bg-zinc-200 dark:hover:bg-zinc-600'">
+      &#9873; <span x-text="currentCard.flagged ? 'Unflag' : 'Flag'"></span>
+    </button>
+    <span x-show="saveStatus" x-text="saveStatus" class="text-xs text-green-600 dark:text-green-400 ml-2"></span>
+    {% if not hide_delete %}
+    <button @click="deleteCard()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-red-600 text-white hover:bg-red-700 ml-auto">&#10005; Delete</button>
+    {% endif %}
+  </div>
+</div>

@@ -1,0 +1,150 @@
+/* How card content looks when studying. Shared by the practice screen, Cards
+   View and the docs' card previews, so the docs show exactly what a learner
+   will see.
+   Link it after base.html's <style> (i.e. from the page body) so these rules
+   win over its generic .markdown-body ones, as they do in practice. */
+
+/* Text size of a flashcard face. */
+.card-text { font-size: 1.125rem; }
+@media (min-width: 640px) { .card-text { font-size: 1.25rem; } }
+
+/* Markdown structure. Tailwind's preflight strips headings, lists and quotes
+   down to plain text; give them back their shape. `:where()` keeps these at
+   element specificity, so Tailwind classes in a card's own HTML still win. */
+/* Space between blocks. Element selectors (not `*`, which counts for nothing)
+   so this outranks preflight's `margin: 0`. */
+:where(.markdown-body) > :is(p, ul, ol, blockquote, pre, table, hr, div, h1, h2, h3, h4, h5, h6) + * {
+  margin-top: 0.6em;
+}
+:where(.markdown-body) :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+:where(.markdown-body) * + :is(h1, h2, h3, h4, h5, h6) { margin-top: 1em; }
+:where(.markdown-body) h1 { font-size: 1.6em; }
+:where(.markdown-body) h2 { font-size: 1.35em; }
+:where(.markdown-body) h3 { font-size: 1.15em; }
+:where(.markdown-body) :is(h4, h5, h6) { font-size: 1em; }
+
+:where(.markdown-body) :is(ul, ol) { padding-left: 1.5em; }
+:where(.markdown-body) ul { list-style: disc; }
+:where(.markdown-body) ul ul { list-style: circle; }
+:where(.markdown-body) ol { list-style: decimal; }
+:where(.markdown-body) li + li { margin-top: 0.2em; }
+:where(.markdown-body) li > :is(ul, ol) { margin-top: 0.2em; }
+
+:where(.markdown-body) blockquote {
+  border-left: 3px solid #d4d4d4;
+  padding-left: 0.9em;
+  color: #737373;
+}
+.dark :where(.markdown-body) blockquote { border-left-color: #525252; color: #a3a3a3; }
+
+:where(.markdown-body) a { text-decoration: underline; text-underline-offset: 2px; }
+
+:where(.markdown-body) table { border-collapse: collapse; font-size: 0.9em; }
+:where(.markdown-body) :is(th, td) {
+  border: 1px solid #e5e5e5;
+  padding: 0.35em 0.7em;
+  text-align: left;
+}
+:where(.markdown-body) th { font-weight: 600; background-color: #fafafa; }
+.dark :where(.markdown-body) :is(th, td) { border-color: #404040; }
+.dark :where(.markdown-body) th { background-color: #262626; }
+
+:where(.markdown-body) hr { border: 0; border-top: 1px solid #e5e5e5; }
+.dark :where(.markdown-body) hr { border-top-color: #404040; }
+
+/* Override markdown-body styles based on dark mode */
+.markdown-body {
+  width: 100% !important;
+  color: #333 !important;
+}
+
+.dark .markdown-body {
+  color: #e6e6e6 !important;
+}
+
+/* Code block styling */
+.markdown-body pre code {
+  background-color: #f6f8fa !important;
+  color: #24292e !important;
+  white-space: pre !important;
+  display: block !important;
+  border-radius: 4px !important;
+  padding: 1rem !important;
+  overflow-x: auto !important;
+  font-size: 0.9rem !important;
+}
+
+.markdown-body pre {
+  background-color: #f6f8fa !important;
+  border-radius: 6px;
+  margin: 1em 0;
+  overflow-x: auto !important;
+  max-width: 100% !important;
+  padding: 0.5rem !important;
+  border: 1px solid #e1e4e8 !important;
+}
+
+/* Dark mode specific code styling */
+.dark .markdown-body pre code {
+  background-color: #1e2127 !important;
+  color: #e6e6e6 !important;
+  border-color: #2d333b !important;
+}
+
+.dark .markdown-body pre {
+  background-color: #1e2127 !important;
+  border: 1px solid #2d333b !important;
+}
+
+/* Mobile-specific code styling */
+@media (max-width: 640px) {
+  .markdown-body pre code {
+    font-size: 0.8rem !important;
+    padding: 0.75rem !important;
+  }
+
+  /* Improve scrollbar appearance on mobile */
+  .markdown-body pre::-webkit-scrollbar {
+    height: 6px !important;
+  }
+
+  .markdown-body pre::-webkit-scrollbar-thumb {
+    background-color: rgba(0, 0, 0, 0.2) !important;
+    border-radius: 3px !important;
+  }
+
+  .dark .markdown-body pre::-webkit-scrollbar-thumb {
+    background-color: rgba(255, 255, 255, 0.2) !important;
+  }
+}
+
+/* Make sure inline code has appropriate styling */
+.markdown-body code:not([class*="language-"]) {
+  white-space: normal !important;
+  word-break: break-word !important;
+  overflow-wrap: break-word !important;
+  background-color: rgba(175, 184, 193, 0.2) !important;
+  padding: 0.2em 0.4em !important;
+  border-radius: 3px !important;
+  font-size: 0.9em !important;
+}
+
+.dark .markdown-body code:not([class*="language-"]) {
+  background-color: rgba(99, 110, 123, 0.4) !important;
+}
+
+/* Mobile-specific card content styling */
+@media (max-width: 640px) {
+  .card-content pre code {
+    font-size: 0.8rem !important;
+  }
+
+  .card-content pre {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "tasks": {
+    "test": "deno test --allow-net --allow-read --allow-env tests/js/"
+  },
+  "imports": {
+    "@std/assert": "jsr:@std/assert@^1.0.13",
+    "alpinejs": "npm:alpinejs@^3.14.9",
+    "happy-dom": "npm:happy-dom@^15.11.7"
+  }
+}

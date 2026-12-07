@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+test-results/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Local SQLite database and uploads
+instance/
+*.db
+*.sqlite
+*.sqlite3
+
+# Built GitHub Pages site (make build-site)
+/site
+
+# Logs
+*.log
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# JS unit test server state
+tests/js/.pidfile
+tests/js/.portfile
+
+# Handheld client credentials and device-local settings
+clients/love2d/lovegame/config.txt
+clients/love2d/log.txt
+clients/love2d/conf/

@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% from "partials/icons.html" import icon %}
+{% block title %}Add Card{% endblock %}
+{% block content %}
+<div class="p-8">
+<h2 class="text-2xl font-bold mb-4">Adding Card #{{ card_count + 1 }}</h2>
+<a href="{{ url_for('card.view_cards') }}" class="inline-flex items-center text-blue-600 dark:text-blue-400 hover:underline">
+  <span class="mr-1">{{ icon('back', '4') }}</span>
+  Back to Cards
+</a>
+<div x-data="{
+  front: '',
+  back: '',
+  init() {
+    renderCardContent(this.$refs.frontPreview, this.front);
+    renderCardContent(this.$refs.backPreview, this.back);
+    this.$watch('front', value => renderCardContent(this.$refs.frontPreview, value));
+    this.$watch('back', value => renderCardContent(this.$refs.backPreview, value));
+  }
+}">
+  <div class="mt-6 flex flex-col lg:flex-row gap-8">
+    <!-- Edit Form -->
+    <div class="w-full lg:w-1/2">
+      <div class="font-semibold mb-4 dark:text-gray-200 text-xl">Edit</div>
+      <form method="post" action="{{ url_for('card.add_card') }}" class="flex flex-col gap-4">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+
+        <div class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm overflow-hidden">
+          <!-- Front Input -->
+          <div class="w-full">
+            <div class="bg-gray-100 dark:bg-gray-700 px-4 py-2 border-b border-gray-200 dark:border-gray-600">
+              <h3 class="text-sm font-medium text-gray-600 dark:text-gray-300 uppercase tracking-wide">Front</h3>
+            </div>
+            <div class="p-6 bg-white dark:bg-gray-800">
+              <textarea data-image-drop name="front" x-model="front" required class="font-mono border dark:border-gray-600 rounded px-3 py-2 resize-y min-h-[150px] w-full bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"></textarea>
+            </div>
+          </div>
+
+          <!-- Back Input -->
+          <div class="w-full border-t border-gray-200 dark:border-gray-600">
+            <div class="bg-gray-100 dark:bg-gray-700 px-4 py-2 border-b border-gray-200 dark:border-gray-600">
+              <h3 class="text-sm font-medium text-gray-600 dark:text-gray-300 uppercase tracking-wide">Back</h3>
+            </div>
+            <div class="p-6 bg-white dark:bg-gray-800">
+              <textarea data-image-drop name="back" x-model="back" required class="font-mono border dark:border-gray-600 rounded px-3 py-2 resize-y min-h-[150px] w-full bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100"></textarea>
+            </div>
+          </div>
+
+          <!-- Tags Input -->
+          <div class="w-full border-t border-gray-200 dark:border-gray-600">
+            <div class="bg-gray-100 dark:bg-gray-700 px-4 py-2 border-b border-gray-200 dark:border-gray-600">
+              <h3 class="text-sm font-medium text-gray-600 dark:text-gray-300 uppercase tracking-wide">Tags</h3>
+            </div>
+            <div class="p-6 bg-white dark:bg-gray-800">
+              <input type="text" name="tags" placeholder="e.g. vim, python, beginner" class="border dark:border-gray-600 rounded px-3 py-2 w-full bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100">
+              <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">Comma-separated tags</p>
+              {% if all_tags %}
+              <div class="mt-2 flex flex-wrap gap-1">
+                {% for tag in all_tags %}
+                <button type="button" onclick="addTag('{{ tag.name }}')" class="text-xs px-2 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 border border-gray-200 dark:border-gray-600 hover:bg-gray-200 dark:hover:bg-gray-600">{{ tag.name }}</button>
+                {% endfor %}
+              </div>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div class="flex gap-2 mt-4">
+          <button type="submit" class="bg-green-600 dark:bg-green-700 hover:bg-green-700 dark:hover:bg-green-600 text-white px-4 py-2 rounded self-start flex items-center">
+            <span class="mr-2">{{ icon('plus') }}</span>
+            Add Card
+          </button>
+          <button type="submit" @click.prevent="$refs.addAnotherInput.value = '1'; $el.closest('form').submit()" class="bg-blue-600 dark:bg-blue-700 hover:bg-blue-700 dark:hover:bg-blue-600 text-white px-4 py-2 rounded self-start flex items-center">
+            <span class="mr-2">{{ icon('add-another') }}</span>
+            Add Another
+          </button>
+        </div>
+        <input type="hidden" name="add_another" x-ref="addAnotherInput">
+      </form>
+    </div>
+
+    <!-- Preview -->
+    <div class="w-full lg:w-1/2">
+      <div class="font-semibold mb-4 dark:text-gray-200 text-xl">Preview</div>
+      <div class="flex flex-col">
+        <div class="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg shadow-sm overflow-hidden">
+          <!-- Card Front -->
+          <div class="w-full">
+            <div class="bg-gray-100 dark:bg-gray-700 px-4 py-2 border-b border-gray-200 dark:border-gray-600">
+              <h3 class="text-sm font-medium text-gray-600 dark:text-gray-300 uppercase tracking-wide">Front</h3>
+            </div>
+            <div class="p-6">
+              <div x-ref="frontPreview" class="markdown-body font-serif bg-transparent border-none rounded-none shadow-none w-full"></div>
+            </div>
+          </div>
+
+          <!-- Card Back -->
+          <div class="w-full border-t border-gray-200 dark:border-gray-600">
+            <div class="bg-gray-100 dark:bg-gray-700 px-4 py-2 border-b border-gray-200 dark:border-gray-600">
+              <h3 class="text-sm font-medium text-gray-600 dark:text-gray-300 uppercase tracking-wide">Back</h3>
+            </div>
+            <div class="p-6">
+              <div x-ref="backPreview" class="markdown-body font-serif bg-transparent border-none rounded-none shadow-none w-full"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<script>
+  function addTag(tagName) {
+    const input = document.querySelector('input[name="tags"]');
+    const current = input.value.split(',').map(t => t.trim()).filter(t => t);
+    if (!current.includes(tagName)) {
+      current.push(tagName);
+      input.value = current.join(', ');
+    }
+  }
+
+</script>
+
+<style>
+.markdown-body {
+  width: 100% !important;
+  overflow-x: hidden !important;
+}
+</style>
+{% endblock %}

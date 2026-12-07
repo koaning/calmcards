@@ -1,0 +1,221 @@
+{% from "partials/icons.html" import icon %}
+
+{# Mobile: redirect to deck view. Table is desktop-only. #}
+<script>
+  (function() {
+    if (window.innerWidth < 768 && new URLSearchParams(window.location.search).get('view') === 'table') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('view');
+      window.location.replace(url.pathname + (url.search ? url.search : '') + url.hash);
+    }
+  })();
+</script>
+
+<div class="px-4 py-4 w-full max-w-6xl mx-auto flex flex-col grow min-h-0" x-data="cardTable()" @keydown.window="handleKey($event)">
+
+  <!-- Actions row -->
+  <div class="flex items-center justify-start gap-2 mb-4 w-full flex-wrap">
+    <button @click="startPractice()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-green-600 text-white hover:bg-green-700 dark:bg-green-700 dark:hover:bg-green-600">
+      {{ icon('practice', '4') }} Practice
+    </button>
+    <button @click="startCreate()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-600 border border-zinc-950/10 dark:border-white/10">
+      {{ icon('plus', '4') }} Add
+    </button>
+    <button @click="toggleFlaggedFilter()"
+      :class="flaggedOnly ? 'bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 border-orange-300 dark:border-orange-700' : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200 border-zinc-950/10 dark:border-white/10'"
+      class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md hover:bg-zinc-200 dark:hover:bg-zinc-600 border">
+      &#9873; Flagged
+    </button>
+    <a href="{{ url_for('card.upload_cards') }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-600 border border-zinc-950/10 dark:border-white/10">
+      {{ icon('upload', '4') }} Upload
+    </a>
+  </div>
+
+  <!-- Search bar (reused from deck view) -->
+  {% include "partials/cards_search_bar.html" %}
+
+  <!-- Keyboard hints -->
+  <div class="hidden sm:flex items-center justify-center gap-3 -mt-2 mb-3 text-xs text-zinc-400 dark:text-zinc-500">
+    <span><kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">&uarr;</kbd> <kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">&darr;</kbd> row</span>
+    <span>&middot;</span>
+    <span><kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">&larr;</kbd> <kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">&rarr;</kbd> page</span>
+    <span>&middot;</span>
+    <span><kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">e</kbd> edit</span>
+    <span>&middot;</span>
+    <span><kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">Space</kbd> select</span>
+    <span>&middot;</span>
+    <span><kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">f</kbd> flag</span>
+    <span>&middot;</span>
+    <span><kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">/</kbd> search</span>
+    <span>&middot;</span>
+    <span><kbd class="px-1 py-0.5 rounded bg-zinc-100 dark:bg-zinc-800 font-mono">n</kbd> new</span>
+  </div>
+
+  <!-- Loading -->
+  <template x-if="isLoading && !hasFetched">
+    <div class="w-full py-16 flex items-center justify-center text-zinc-400 dark:text-zinc-500">Loading cards&hellip;</div>
+  </template>
+
+  <!-- Empty state -->
+  <template x-if="hasFetched && cards.length === 0">
+    <div class="w-full py-16 flex flex-col items-center justify-center text-center px-6">
+      <div class="text-6xl mb-4">&#127183;</div>
+      <p class="text-lg text-zinc-600 dark:text-zinc-400 mb-2">No cards found</p>
+      <p class="text-sm text-zinc-500 dark:text-zinc-500" x-show="searchQuery || flaggedOnly">Try a different search or clear the flagged filter</p>
+    </div>
+  </template>
+
+  <!-- Table -->
+  <template x-if="hasFetched && cards.length > 0">
+    <div class="w-full flex-1 min-h-0 flex flex-col">
+      <div class="max-h-full overflow-auto rounded-md border border-zinc-950/10 dark:border-white/10 bg-white dark:bg-neutral-900">
+        <table class="w-full text-sm" data-testid="cards-table">
+          <thead class="sticky top-0 z-10 bg-zinc-50 dark:bg-zinc-800/95 text-zinc-500 dark:text-zinc-400 text-xs uppercase tracking-wide">
+            <tr>
+              <th class="px-3 py-2 w-10">
+                <input type="checkbox" :checked="allSelected" @change="toggleSelectAll()" aria-label="Select all" data-testid="select-all">
+              </th>
+              <th class="px-3 py-2 text-left">Front</th>
+              <th class="px-3 py-2 text-left">Tags</th>
+              <th class="px-3 py-2 text-left">
+                <button @click="cycleSort('last_rating')" class="inline-flex items-center gap-1 hover:text-zinc-700 dark:hover:text-zinc-200">
+                  Rating
+                  <span x-show="sortBy === 'last_rating'" x-text="sortOrder === 'asc' ? '↑' : '↓'" class="text-zinc-400"></span>
+                </button>
+              </th>
+              <th class="px-3 py-2 text-left">
+                <button @click="cycleSort('difficulty')" class="inline-flex items-center gap-1 hover:text-zinc-700 dark:hover:text-zinc-200">
+                  Diff
+                  <span x-show="sortBy === 'difficulty'" x-text="sortOrder === 'asc' ? '↑' : '↓'" class="text-zinc-400"></span>
+                </button>
+              </th>
+              <th class="px-3 py-2 text-left">
+                <button @click="cycleSort('next_due')" class="inline-flex items-center gap-1 hover:text-zinc-700 dark:hover:text-zinc-200">
+                  Next due
+                  <span x-show="sortBy === 'next_due'" x-text="sortOrder === 'asc' ? '↑' : '↓'" class="text-zinc-400"></span>
+                </button>
+              </th>
+              <th class="px-3 py-2 text-left">
+                <button @click="cycleSort('last_reviewed')" class="inline-flex items-center gap-1 hover:text-zinc-700 dark:hover:text-zinc-200">
+                  Last seen
+                  <span x-show="sortBy === 'last_reviewed'" x-text="sortOrder === 'asc' ? '↑' : '↓'" class="text-zinc-400"></span>
+                </button>
+              </th>
+              <th class="px-3 py-2 w-10 text-center">&#9873;</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-zinc-200 dark:divide-zinc-800">
+            <template x-for="(card, idx) in cards" :key="card.id">
+              <tr
+                data-testid="card-row"
+                :class="[
+                  idx === highlightIndex ? 'bg-amber-100 dark:bg-amber-900/40 ring-1 ring-amber-300 dark:ring-amber-700/60' : '',
+                  selected[card.id] ? 'bg-blue-50/60 dark:bg-blue-900/15' : '',
+                  editingId === card.id ? 'ring-2 ring-green-500/40' : '',
+                  'cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/40 transition-colors'
+                ]"
+                @click="onRowClick($event, card.id, idx)"
+              >
+                <td class="px-3 py-1.5 align-middle">
+                  <input type="checkbox" :checked="!!selected[card.id]" @click.stop @change="toggleSelect(card.id)" aria-label="Select card" data-testid="row-select">
+                </td>
+                <td class="px-3 py-1.5 align-middle max-w-md">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <template x-if="rowImage(card)">
+                      <img :src="rowImage(card)" alt="" loading="lazy" data-testid="row-thumbnail"
+                        class="h-8 w-8 shrink-0 rounded-sm object-cover bg-zinc-100 dark:bg-zinc-800">
+                    </template>
+                    <template x-for="(chip, i) in rowWidgets(card)" :key="i">
+                      <span data-testid="row-widget" class="shrink-0 text-[11px] px-1.5 py-0.5 rounded-sm border border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400" x-text="chip"></span>
+                    </template>
+                    <div class="text-zinc-900 dark:text-zinc-100 truncate" :title="rowText(card)"
+                      x-text="rowText(card) || (rowImage(card) || rowWidgets(card).length ? '' : '—')"></div>
+                  </div>
+                </td>
+                <td class="px-3 py-1.5 align-middle">
+                  <div class="flex flex-wrap gap-1">
+                    <template x-for="tag in card.tags" :key="tag">
+                      <span class="text-[11px] px-1.5 py-0.5 rounded-sm bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300" x-text="tag"></span>
+                    </template>
+                  </div>
+                </td>
+                <td class="px-3 py-1.5 align-middle">
+                  <span x-show="card.last_rating" :class="ratingClass(card.last_rating)" class="text-[11px] px-1.5 py-0.5 rounded-sm" x-text="card.last_rating"></span>
+                  <span x-show="!card.last_rating" class="text-[11px] text-zinc-400 dark:text-zinc-500">—</span>
+                </td>
+                <td class="px-3 py-1.5 align-middle tabular-nums text-zinc-600 dark:text-zinc-400" x-text="card.difficulty != null ? card.difficulty.toFixed(1) : '—'"></td>
+                <td class="px-3 py-1.5 align-middle text-zinc-600 dark:text-zinc-400" x-text="formatRelative(card.due_str)"></td>
+                <td class="px-3 py-1.5 align-middle text-zinc-600 dark:text-zinc-400" x-text="formatRelative(card.last_reviewed_str)"></td>
+                <td class="px-3 py-1.5 align-middle text-center">
+                  <button @click.stop="toggleFlagFor(card.id)" class="text-base"
+                    :class="card.flagged ? 'text-orange-500 dark:text-orange-400' : 'text-neutral-300 dark:text-neutral-600 hover:text-neutral-500'"
+                    :title="card.flagged ? 'Unflag' : 'Flag'">&#9873;</button>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+
+      {% include "partials/card_edit_modal.html" %}
+
+      <!-- Pagination + page info -->
+      <div class="flex items-center justify-between mt-4 text-sm text-zinc-500 dark:text-zinc-400">
+        <div>
+          <span class="tabular-nums" x-text="totalCards"></span>
+          <span x-show="totalCards === 1">card</span>
+          <span x-show="totalCards !== 1">cards</span>
+          <span x-show="searchQuery || flaggedOnly" class="text-zinc-400">(filtered)</span>
+        </div>
+        <div class="flex items-center gap-3">
+          <button @click="prevPage()" :disabled="currentPage <= 1"
+            class="p-1.5 rounded-md"
+            :class="currentPage <= 1 ? 'opacity-30 cursor-not-allowed' : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'"
+            aria-label="Previous page">
+            <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5"/></svg>
+          </button>
+          <span class="tabular-nums">page <span class="font-semibold text-zinc-900 dark:text-zinc-100" x-text="currentPage"></span> of <span x-text="totalPages"></span></span>
+          <button @click="nextPage()" :disabled="currentPage >= totalPages"
+            class="p-1.5 rounded-md"
+            :class="currentPage >= totalPages ? 'opacity-30 cursor-not-allowed' : 'hover:bg-zinc-100 dark:hover:bg-zinc-800'"
+            aria-label="Next page">
+            <svg class="size-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5"/></svg>
+          </button>
+        </div>
+      </div>
+
+    </div>
+  </template>
+
+  {% include "partials/card_create_modal.html" %}
+
+  <!-- Bulk action bar -->
+  <div x-show="selectedCount > 0" x-cloak
+       class="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 inline-flex items-center gap-2 px-4 py-2 rounded-full bg-zinc-900 text-zinc-100 dark:bg-zinc-100 dark:text-zinc-900 shadow-lg"
+       data-testid="bulk-bar">
+    <span class="text-sm tabular-nums" data-testid="bulk-count"><span x-text="selectedCount"></span> selected</span>
+    <span class="opacity-30">|</span>
+    <button @click="bulkFlag(true)" class="text-sm px-2 py-1 rounded hover:bg-zinc-700 dark:hover:bg-zinc-200" data-testid="bulk-flag">&#9873; Flag <span class="text-xs opacity-50 ml-1">f</span></button>
+    <button @click="bulkFlag(false)" class="text-sm px-2 py-1 rounded hover:bg-zinc-700 dark:hover:bg-zinc-200">Unflag <span class="text-xs opacity-50 ml-1">f</span></button>
+    <button @click="openBulkTag()" class="text-sm px-2 py-1 rounded hover:bg-zinc-700 dark:hover:bg-zinc-200" data-testid="bulk-tag">Tag&hellip; <span class="text-xs opacity-50 ml-1">t</span></button>
+    <button @click="bulkDelete()" class="text-sm px-2 py-1 rounded hover:bg-red-600 hover:text-white" data-testid="bulk-delete">Delete <span class="text-xs opacity-50 ml-1">&#9003;</span></button>
+    <span class="opacity-30">|</span>
+    <button @click="clearSelection()" class="text-sm px-2 py-1 rounded hover:bg-zinc-700 dark:hover:bg-zinc-200">Clear <span class="text-xs opacity-50 ml-1">esc</span></button>
+  </div>
+
+  <!-- Bulk tag dialog -->
+  <div x-show="bulkTagOpen" x-cloak
+       class="fixed inset-0 z-40 flex items-center justify-center bg-black/40"
+       @click.self="bulkTagOpen = false">
+    <div class="bg-white dark:bg-neutral-900 rounded-md border border-zinc-200 dark:border-zinc-700 p-5 w-full max-w-md flex flex-col gap-3" data-testid="bulk-tag-dialog">
+      <h3 class="text-sm font-medium text-zinc-900 dark:text-zinc-100">Edit tags on <span x-text="selectedCount"></span> cards</h3>
+      <p class="text-xs text-zinc-500 dark:text-zinc-400">Use <code class="font-mono">+tag</code> to add and <code class="font-mono">-tag</code> to remove. Comma- or space-separated.</p>
+      <input type="text" x-model="bulkTagInput" x-ref="bulkTagInput" placeholder="+study, -archive" class="font-mono text-sm w-full bg-zinc-50 dark:bg-zinc-800/50 text-zinc-900 dark:text-zinc-100 border border-zinc-200 dark:border-zinc-700 rounded-md px-3 py-2 focus:outline-none focus:border-green-500/60 focus:bg-white dark:focus:bg-zinc-900" data-testid="bulk-tag-input"
+        @keydown.enter.prevent="bulkTagApply()">
+      <div class="flex items-center justify-end gap-2">
+        <button @click="bulkTagOpen = false" class="text-sm px-3 py-1.5 rounded-md bg-zinc-100 dark:bg-zinc-700 text-zinc-700 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-600">Cancel</button>
+        <button @click="bulkTagApply()" class="text-sm px-3 py-1.5 rounded-md bg-green-600 text-white hover:bg-green-700" data-testid="bulk-tag-apply">Apply</button>
+      </div>
+    </div>
+  </div>
+</div>

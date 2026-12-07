@@ -1,0 +1,18 @@
+[
+  {
+    "front": "# What is the difference between `let` and `const` in JavaScript?\n\nExplain when to use each one.",
+    "back": "Both `let` and `const` are block-scoped variable declarations in JavaScript.\n\n- **`let`**: Used for variables whose values will change\n  ```javascript\n  let counter = 0;\n  counter++; // This is valid\n  ```\n\n- **`const`**: Used for variables whose values should not be reassigned\n  ```javascript\n  const API_URL = 'https://api.example.com';\n  API_URL = 'new-url'; // This will throw an error\n  ```\n\nNote that `const` only prevents reassignment, not mutation. Objects and arrays declared with `const` can still have their properties modified."
+  },
+  {
+    "front": "# Explain Python list comprehensions\n\nProvide a simple example.",
+    "back": "List comprehensions provide a concise way to create lists based on existing lists or iterables.\n\n```python\n# Basic syntax\n[expression for item in iterable if condition]\n\n# Example: Create a list of squares for even numbers from 0-9\nnumbers = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]\nsquares_of_even = [x**2 for x in numbers if x % 2 == 0]\n# Result: [0, 4, 16, 36, 64]\n```\n\nList comprehensions are often more readable and faster than equivalent for loops."
+  },
+  {
+    "front": "# What is the CSS Box Model?\n\nDescribe the components from inside to outside.",
+    "back": "The CSS Box Model describes how elements are rendered as rectangular boxes.\n\nFrom inside to outside:\n\n1. **Content**: The actual content (text, images, etc.)\n2. **Padding**: Space between content and border\n3. **Border**: Line around the padding\n4. **Margin**: Space outside the border\n\n```css\n.box {\n  /* Content dimensions */\n  width: 300px;\n  height: 200px;\n  \n  /* Padding */\n  padding: 20px;\n  \n  /* Border */\n  border: 2px solid #333;\n  \n  /* Margin */\n  margin: 30px;\n}\n```\n\n<div style=\"background: #f0f0f0; padding: 10px; border-radius: 5px;\">\n  <div style=\"position: relative; width: 300px; height: 200px; background: #fff; padding: 20px; border: 2px solid #333; margin: 30px;\">\n    <div style=\"position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-weight: bold;\">Content</div>\n    <div style=\"position: absolute; top: -15px; left: 50%; transform: translateX(-50%); font-size: 12px;\">Margin</div>\n    <div style=\"position: absolute; bottom: -15px; left: 50%; transform: translateX(-50%); font-size: 12px;\">Margin</div>\n    <div style=\"position: absolute; left: -15px; top: 50%; transform: translateY(-50%); font-size: 12px;\">Margin</div>\n    <div style=\"position: absolute; right: -15px; top: 50%; transform: translateY(-50%); font-size: 12px;\">Margin</div>\n  </div>\n</div>"
+  },
+  {
+    "front": "# What is the formula for calculating the area of a circle?",
+    "back": "The area of a circle is calculated using the formula:\n\n$$A = \\pi r^2$$\n\nWhere:\n- $A$ is the area\n- $\\pi$ (pi) is approximately 3.14159\n- $r$ is the radius of the circle\n\nExample: For a circle with radius 5 units:\n$$A = \\pi \\times 5^2 = \\pi \\times 25 = 78.54 \\text{ square units}$$"
+  }
+]

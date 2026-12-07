@@ -1,0 +1,190 @@
+.card-content kbd {
+  display: inline-block;
+  padding: 0.25rem 0.5rem;
+  background-color: #f3f4f6;
+  border: 1px solid #d1d5db;
+  border-bottom-width: 3px;
+  border-radius: 0.5rem;
+  font-size: 1.125rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  min-width: 2rem;
+  text-align: center;
+}
+
+.dark .card-content kbd {
+  background-color: #262626;
+  border-color: #525252;
+  border-bottom-color: #404040;
+}
+
+/* Typography for Markdown-rendered resource pages. Card previews
+   (.card-example) opt out so they look exactly like a practice card. */
+.prose {
+  color: rgb(64 64 64);
+  max-width: 56ch;
+  line-height: 1.7;
+}
+.dark .prose { color: rgb(212 212 212); }
+
+.prose h1:not(.card-example *) {
+  font-size: 2.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: rgb(23 23 23);
+  margin-top: 0;
+  margin-bottom: 1.5rem;
+  max-width: none;
+}
+.dark .prose h1:not(.card-example *) { color: rgb(245 245 245); }
+
+.prose h2:not(.card-example *) {
+  font-size: 1.5rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: rgb(23 23 23);
+  margin-top: 2.5rem;
+  margin-bottom: 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid rgb(229 229 229);
+}
+.dark .prose h2:not(.card-example *) {
+  color: rgb(245 245 245);
+  border-color: rgb(38 38 38);
+}
+
+.prose h3:not(.card-example *) {
+  font-size: 1.25rem;
+  font-weight: 500;
+  color: rgb(23 23 23);
+  margin-top: 2rem;
+  margin-bottom: 0.75rem;
+}
+.dark .prose h3:not(.card-example *) { color: rgb(245 245 245); }
+
+.prose h4:not(.card-example *) {
+  font-size: 1rem;
+  font-weight: 600;
+  color: rgb(38 38 38);
+  margin-top: 1.5rem;
+  margin-bottom: 0.5rem;
+}
+.dark .prose h4:not(.card-example *) { color: rgb(229 229 229); }
+
+.prose p:not(.card-example *) {
+  margin: 1rem 0;
+  text-wrap: pretty;
+}
+
+.prose a:not(.card-example *) {
+  color: rgb(38 38 38);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+}
+.prose a:not(.card-example *):hover { color: rgb(82 82 82); }
+.dark .prose a:not(.card-example *) { color: rgb(229 229 229); }
+.dark .prose a:not(.card-example *):hover { color: rgb(163 163 163); }
+
+.prose ul:not(.card-example *), .prose ol:not(.card-example *) {
+  margin: 1rem 0;
+  padding-left: 1.5rem;
+}
+.prose ul:not(.card-example *) { list-style: disc; }
+.prose ol:not(.card-example *) { list-style: decimal; }
+.prose li:not(.card-example *) { margin: 0.25rem 0; }
+
+.prose blockquote:not(.card-example *) {
+  border-left: 3px solid rgb(229 229 229);
+  padding-left: 1rem;
+  margin: 1rem 0;
+  color: rgb(115 115 115);
+  font-style: italic;
+}
+.dark .prose blockquote:not(.card-example *) {
+  border-color: rgb(64 64 64);
+  color: rgb(163 163 163);
+}
+
+.prose code:not(.card-example *) {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.875em;
+  background-color: rgb(245 245 245);
+  padding: 0.125rem 0.375rem;
+  border-radius: 0.25rem;
+}
+.dark .prose code:not(.card-example *) {
+  background-color: rgb(38 38 38);
+  color: rgb(229 229 229);
+}
+
+.prose pre:not(.card-example *) {
+  background-color: rgb(245 245 245);
+  border: 1px solid rgb(0 0 0 / 0.05);
+  border-radius: 0.375rem;
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+  margin: 1rem 0;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.dark .prose pre:not(.card-example *) {
+  background-color: rgb(23 23 23);
+  border-color: rgb(255 255 255 / 0.05);
+}
+.prose pre code:not(.card-example *) {
+  background-color: transparent;
+  padding: 0;
+  font-size: inherit;
+}
+
+.prose table:not(.card-example *) {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+  font-size: 0.875rem;
+}
+.prose th:not(.card-example *), .prose td:not(.card-example *) {
+  text-align: left;
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid rgb(229 229 229);
+}
+.dark .prose th:not(.card-example *), .dark .prose td:not(.card-example *) {
+  border-color: rgb(38 38 38);
+}
+.prose th:not(.card-example *) {
+  font-weight: 600;
+  color: rgb(23 23 23);
+  background-color: rgb(250 250 250);
+}
+.dark .prose th:not(.card-example *) {
+  color: rgb(245 245 245);
+  background-color: rgb(23 23 23);
+}
+
+.prose hr:not(.card-example *) {
+  border: none;
+  border-top: 1px solid rgb(229 229 229);
+  margin: 2rem 0;
+}
+.dark .prose hr:not(.card-example *) { border-color: rgb(38 38 38); }
+
+.prose strong:not(.card-example *) { color: rgb(23 23 23); font-weight: 600; }
+.dark .prose strong:not(.card-example *) { color: rgb(245 245 245); }
+
+/* Drag-and-drop image upload in card editors (static/js/image-drop.js). */
+textarea.image-drop-active {
+  outline: 2px dashed rgb(34 197 94) !important;
+  outline-offset: 2px;
+  border-color: rgb(34 197 94) !important;
+  background-color: rgb(240 253 244) !important;
+}
+.dark textarea.image-drop-active {
+  background-color: rgb(5 46 22 / 0.6) !important;
+}
+.image-drop-error {
+  margin-top: 0.375rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: rgb(220 38 38);
+}
+.dark .image-drop-error { color: rgb(248 113 113); }
