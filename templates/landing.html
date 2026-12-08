@@ -69,7 +69,6 @@
   <!-- Live stacked review deck (same Alpine + CSS stack as templates/practice_session.html) -->
   <div class="mt-4 mb-12"
        x-data="landingDeck()"
-       x-init="init()"
        @keydown.window="handleKey($event)">
 
     <div class="mb-4">
@@ -123,7 +122,7 @@
               <template x-if="card.options">
                 <div class="face-actions" x-show="card === currentCard" data-testid="choice-actions">
                   <div class="choice-grid">
-                    <template x-for="(opt, oi) in card.options" :key="oi">
+                    <template x-for="(opt, oi) in card.options" :key="`${oi}:${opt.content}`">
                       <button type="button"
                               class="choice-btn"
                               :class="choiceClass(card, oi)"
