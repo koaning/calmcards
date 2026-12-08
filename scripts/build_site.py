@@ -43,10 +43,14 @@ SAMPLE_CARDS_RAW = [
         "id": "flag-brazil",
         # Relative path: card Markdown is rendered client-side, and the landing page sits at the site root.
         "front": "Which country flies this flag?\n\n![A national flag](static/images/flag-brazil.svg)",
-        "back": (
-            "**Brazil.** The motto on the band reads *Ordem e Progresso*.\n\n"
-            "Drop an image into the card editor and it is stored on your own server."
-        ),
+        "back": "Brazil",
+    },
+    {
+        "id": "choice-canberra",
+        "front": "What is the capital of **Australia**?",
+        "back": "Canberra",
+        # Wrong options. In the app they are drawn from other cards with the same tag.
+        "distractors": ["Sydney", "Melbourne", "Perth"],
     },
     {
         "id": "map-geneva",
@@ -134,14 +138,19 @@ def build(out_dir: Path = SITE_DIR) -> None:
     def _inject_public_site():
         return {"public_site": True}
 
-    demo_cards = [
-        {
+    demo_cards = []
+    for card in SAMPLE_CARDS_RAW:
+        demo = {
             "id": card["id"],
             "prompt": preprocess_markdown(card["front"]),
             "answer": preprocess_markdown(card["back"]),
         }
-        for card in SAMPLE_CARDS_RAW
-    ]
+        if "distractors" in card:
+            # Same shape as the practice session's options; the deck shuffles them.
+            demo["options"] = [{"content": preprocess_markdown(card["back"]), "correct": True}] + [
+                {"content": preprocess_markdown(text), "correct": False} for text in card["distractors"]
+            ]
+        demo_cards.append(demo)
     # Escape `</` so `</script>` can never break the inline JSON tag.
     demo_cards_json = json.dumps(demo_cards).replace("</", "<\\/")
 
