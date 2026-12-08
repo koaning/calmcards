@@ -136,6 +136,21 @@ class Review(db.Model):
     )
 
 
+class ReviewMode(db.Model):
+    """How a ``Review`` was produced, when it wasn't a plain flashcard.
+
+    A review without a row here was a flashcard rating. Kept in its own table
+    (rather than a column on ``review``) so ``db.create_all()`` can add it to an
+    existing database without a rebuild.
+    """
+    id = db.Column(db.Integer, primary_key=True)
+    review_id = db.Column(db.Integer, db.ForeignKey('review.id'), nullable=False, unique=True, index=True)
+    # 'choice' = multiple choice.
+    mode = db.Column(db.String(20), nullable=False)
+
+    review = db.relationship('Review')
+
+
 class PairingRequest(db.Model):
     """A pending device pairing (device-code flow).
 

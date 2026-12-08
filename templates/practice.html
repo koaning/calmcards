@@ -25,6 +25,12 @@
       selectedTags: Array.isArray(saved.selectedTags) ? saved.selectedTags : [],
       cardCount: clamp(Number.isFinite(saved.cardCount) ? saved.cardCount : DEFAULT_COUNT),
       reverseCards: saved.reverseCards === true,
+      multipleChoice: saved.multipleChoice === true,
+      // Multiple choice takes its wrong options from one tag, so it needs
+      // exactly one tag selected (none means "all cards", which mixes decks).
+      get choiceAvailable() {
+        return this.selectedTags.length === 1;
+      },
       get totalCount() {
         return this.cards.length;
       },
@@ -58,7 +64,12 @@
         this.cardCount = Number.isFinite(n) ? clamp(n) : DEFAULT_COUNT;
       },
       init() {
-        this.$watch('selectedTags', () => this._save());
+        if (!this.choiceAvailable) this.multipleChoice = false;
+        this.$watch('selectedTags', () => {
+          if (!this.choiceAvailable) this.multipleChoice = false;
+          this._save();
+        });
+        this.$watch('multipleChoice', () => this._save());
         this.$watch('cardCount', () => this._save());
         this.$watch('reverseCards', () => this._save());
       },
@@ -68,6 +79,7 @@
             selectedTags: this.selectedTags,
             cardCount: this.cardCount,
             reverseCards: this.reverseCards,
+            multipleChoice: this.multipleChoice,
           }));
         } catch (e) {}
       },
@@ -101,6 +113,7 @@
     <input type="hidden" name="tags" value="">
     <input type="hidden" name="card_count" :value="cardCount">
     <input type="hidden" name="direction" :value="reverseCards ? 'mixed' : 'forward'">
+    <input type="hidden" name="choice" value="1" :disabled="!(choiceAvailable && multipleChoice)">
 
     <button type="submit"
             {% if quick_start_count == 0 %}disabled aria-disabled="true"{% endif %}
@@ -117,6 +130,22 @@
       <span class="min-w-0">
         <span class="block text-sm font-medium text-zinc-800 dark:text-zinc-100">Include reverse cards</span>
         <span class="block text-xs text-zinc-500 dark:text-zinc-400">Some cards show the answer side first.</span>
+      </span>
+    </label>
+
+    <label class="-mt-3 flex items-start gap-3 rounded-md border border-zinc-950/10 dark:border-white/10 px-3 py-2.5"
+           :class="choiceAvailable ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'"
+           data-testid="multiple-choice-option">
+      <input type="checkbox" x-model="multipleChoice"
+             :disabled="!choiceAvailable"
+             :aria-disabled="(!choiceAvailable).toString()"
+             class="mt-0.5 size-4 rounded border-zinc-400 text-green-600 focus:ring-green-500 disabled:cursor-not-allowed dark:border-zinc-600 dark:bg-zinc-900">
+      <span class="min-w-0">
+        <span class="block text-sm font-medium text-zinc-800 dark:text-zinc-100">Include multiple choice</span>
+        <span class="block text-xs text-zinc-500 dark:text-zinc-400"
+              x-text="choiceAvailable
+                ? 'Some cards ask you to pick the answer from four options in this tag.'
+                : 'Pick exactly one tag to use multiple choice.'">Pick exactly one tag to use multiple choice.</span>
       </span>
     </label>
 
