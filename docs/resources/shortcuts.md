@@ -29,6 +29,17 @@ Mac users press `Cmd`; Windows and Linux users press `Ctrl`. Both work on either
 | Close / hide card back | `Q` |
 | Exit practice | `Escape` |
 
+### Multiple-choice cards
+
+With **Include multiple choice** on (it needs exactly one tag selected), some cards ask you to pick the answer from four options taken from that tag.
+
+| Action | Keys |
+| ------ | ---- |
+| Pick an option | `1`–`4` |
+| Continue after a wrong pick | `Space` or `Enter` |
+
+A correct pick counts as **Hard** and a wrong one as **Again**: picking from a list is easier than recalling the answer, so it moves a card on less than a flashcard rated Good.
+
 ## Tagging & search
 
 These shortcuts apply on the [cards page](/cards), where you tag and filter your library.

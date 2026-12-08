@@ -27,6 +27,7 @@ from src.models import (
     Media,
     PracticeSession,
     Review,
+    ReviewMode,
     SessionCardState,
     Tag,
     User,
@@ -118,6 +119,9 @@ def clean_user_data(app: Flask, test_user_id: int) -> Generator[None, None, None
         for session in PracticeSession.query.filter_by(user_id=test_user_id).all():
             SessionCardState.query.filter_by(session_id=session.id).delete()
         PracticeSession.query.filter_by(user_id=test_user_id).delete()
+        review_ids = [r.id for r in Review.query.filter_by(user_id=test_user_id)]
+        if review_ids:
+            ReviewMode.query.filter(ReviewMode.review_id.in_(review_ids)).delete()
         Review.query.filter_by(user_id=test_user_id).delete()
         for card in Card.query.filter_by(user_id=test_user_id).all():
             card.tags = []

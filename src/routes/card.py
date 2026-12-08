@@ -15,12 +15,12 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
-from sqlalchemy import bindparam, delete, func, or_, text
+from sqlalchemy import bindparam, delete, func, or_, select, text
 from sqlalchemy.orm import joinedload, selectinload
 
 from src.content.markdown import preprocess_markdown
 from src.extensions import db
-from src.models import Card, Review, Tag
+from src.models import Card, Review, ReviewMode, Tag
 from src.sanitize import sanitize_card_content
 
 card_bp = Blueprint('card', __name__, url_prefix='/cards')
@@ -87,6 +87,11 @@ def delete_cards_for_user(user_id, cards):
             "DELETE FROM session_card_state WHERE card_id IN :card_ids"
         ).bindparams(bindparam("card_ids", expanding=True)),
         {"card_ids": card_ids},
+    )
+    db.session.execute(
+        delete(ReviewMode).where(
+            ReviewMode.review_id.in_(select(Review.id).where(Review.card_id.in_(card_ids)))
+        )
     )
     db.session.execute(
         delete(Review).where(Review.card_id.in_(card_ids))

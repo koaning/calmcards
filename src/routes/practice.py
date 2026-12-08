@@ -22,7 +22,8 @@ from sqlalchemy.orm import joinedload
 
 from src.content.markdown import preprocess_markdown
 from src.extensions import db
-from src.models import Card, PracticeSession, SessionCardState, Tag
+from src.models import Card, PracticeSession, ReviewMode, SessionCardState, Tag
+from src.scheduling.choices import CORRECT_RATING, WRONG_RATING, build_options, single_tag
 from src.scheduling.review import apply_rating
 from src.scheduling.scheduler import calculate_session_stats
 
@@ -32,6 +33,11 @@ CARD_COUNT_CHOICES = (5, 10, 20, 50)
 DEFAULT_CARD_COUNT = 20
 MIN_CARD_COUNT = 5
 MAX_CARD_COUNT = 100
+
+
+def _wants_choice(src):
+    """Whether the request asks for multiple choice (``choice=1``)."""
+    return (src.get('choice') or '').lower() in ('1', 'true', 'on', 'yes')
 
 
 def _params_from_request():
@@ -258,6 +264,10 @@ def start_practice_session():
     session_args = {'token': session.session_token}
     if practice_direction != 'forward':
         session_args['direction'] = practice_direction
+    # Multiple choice draws its wrong options from one tag, so it only applies
+    # when exactly one tag was picked.
+    if _wants_choice(request.values) and single_tag(tags_param):
+        session_args['choice'] = '1'
     return redirect(url_for('practice.practice_session', **session_args))
 
 
@@ -286,6 +296,7 @@ def practice_session():
     practice_direction = request.args.get('direction', 'forward')
     if practice_direction not in {'forward', 'mixed'}:
         practice_direction = 'forward'
+    practice_choice = _wants_choice(request.args) and single_tag(session.tag_filter) is not None
 
     card_state = (SessionCardState.query
                  .filter(SessionCardState.session_id == session.id)
@@ -351,6 +362,7 @@ def practice_session():
         hide_header_footer=True,
         font_class=font_class,
         practice_direction=practice_direction,
+        practice_choice=practice_choice,
     )
 
 
@@ -374,6 +386,7 @@ def rate_card():
 
     rating_value = request.form.get('rating')
     card_state_id = request.form.get('card_state_id')
+    mode = request.form.get('mode') or None
 
     if not rating_value or not card_state_id:
         return jsonify({'error': 'Missing rating or card state ID'}), 400
@@ -382,6 +395,11 @@ def rate_card():
         rating = Rating[rating_value]
     except KeyError:
         return jsonify({'error': 'Invalid rating value'}), 400
+
+    if mode not in (None, 'choice'):
+        return jsonify({'error': 'Invalid mode'}), 400
+    if mode == 'choice' and rating.name not in (CORRECT_RATING, WRONG_RATING):
+        return jsonify({'error': f'Multiple choice rates {WRONG_RATING} or {CORRECT_RATING}'}), 400
 
     card_state = db.session.get(SessionCardState, card_state_id)
     if not card_state or card_state.session_id != session.id:
@@ -392,7 +410,9 @@ def rate_card():
         return jsonify({'error': 'Card not found'}), 404
 
     now = datetime.now(UTC)
-    apply_rating(card, current_user.id, rating, session_id=session.id, reviewed_at=now)
+    review = apply_rating(card, current_user.id, rating, session_id=session.id, reviewed_at=now)
+    if mode:
+        db.session.add(ReviewMode(review=review, mode=mode))
 
     if rating == Rating.Again:
         max_position = db.session.query(func.max(SessionCardState.position)).filter_by(session_id=session.id).scalar() or 0
@@ -515,9 +535,24 @@ def get_session_cards():
                    .options(joinedload(SessionCardState.card).joinedload(Card.tags))
                    .all())
 
+    # Multiple choice: options for both directions, drawn from the session's one tag.
+    choice_tag = single_tag(session.tag_filter) if _wants_choice(request.args) else None
+    choice_pool = []
+    if choice_tag:
+        choice_pool = (Card.query
+                       .filter_by(user_id=current_user.id)
+                       .filter(Card.tags.any(Tag.name == choice_tag))
+                       .all())
+
     cards_data = []
     for cs in card_states:
         card = cs.card
+        choices = None
+        if choice_tag:
+            choices = {
+                'forward': build_options(card, choice_pool, 'back'),
+                'reverse': build_options(card, choice_pool, 'front'),
+            }
         cards_data.append({
             'id': card.id,
             'cardId': card.id,
@@ -531,6 +566,7 @@ def get_session_cards():
             'status': cs.status,
             'flagged': card.flagged,
             'tags': [t.name for t in card.tags],
+            'choices': choices,
         })
 
     # Build session label

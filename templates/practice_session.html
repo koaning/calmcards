@@ -3,7 +3,7 @@
 
 {% block content %}
 <div class="container mx-auto max-w-3xl px-4 py-2"
-     x-data="practiceSession('{{ session.session_token }}', '{{ csrf_token }}', '{{ practice_direction }}')"
+     x-data="practiceSession('{{ session.session_token }}', '{{ csrf_token }}', '{{ practice_direction }}', {{ 'true' if practice_choice else 'false' }})"
      x-init="init()"
      @keydown.window="handleKey($event)">
 
@@ -75,7 +75,33 @@
             <div class="face-body card-text markdown-body {{ font_class|default('font-serif') }} card-content"
                  data-face="prompt"
                  @click="card === currentCard && toggleCard()"></div>
-            <div class="face-actions" x-show="card === currentCard">
+            <!-- Multiple choice: pick the answer from options in the same tag -->
+            <template x-if="card.options">
+              <div class="face-actions" x-show="card === currentCard" data-testid="choice-actions">
+                <div class="choice-grid">
+                  <template x-for="(opt, oi) in card.options" :key="oi">
+                    <button type="button"
+                            class="choice-btn"
+                            :class="choiceClass(card, oi)"
+                            :data-correct="card.picked != null && opt.correct ? 'true' : null"
+                            :disabled="card.picked != null"
+                            @click.stop="card === currentCard && pickOption(oi)">
+                      <span class="choice-key" x-text="oi + 1"></span>
+                      <span class="choice-content markdown-body card-content"
+                            x-init="$nextTick(() => window.renderCardContent && window.renderCardContent($el, opt.content))"></span>
+                    </button>
+                  </template>
+                </div>
+                <button x-show="card.picked != null && !card.options[card.picked].correct"
+                        @click.stop="continueChoice()"
+                        class="show-answer-btn bg-gray-700 hover:bg-gray-800 dark:bg-gray-600 dark:hover:bg-gray-500 text-white font-medium px-6 py-2.5 rounded-md transition-colors">
+                  Continue
+                </button>
+                <p class="hint" x-show="card.picked == null"><kbd>1</kbd>&ndash;<kbd x-text="card.options.length"></kbd> to choose &middot; <kbd>f</kbd> to flag</p>
+                <p class="hint" x-show="card.picked != null && !card.options[card.picked].correct"><kbd>Space</kbd> to continue</p>
+              </div>
+            </template>
+            <div class="face-actions" x-show="card === currentCard && !card.options">
               <button @click.stop="toggleCard()"
                       class="show-answer-btn bg-gray-700 hover:bg-gray-800 dark:bg-gray-600 dark:hover:bg-gray-500 text-white font-medium px-6 py-2.5 rounded-md transition-colors">
                 Show Answer
@@ -146,12 +172,20 @@ const P = {
   reqUnderMs: 320, reqX: -28, reqY: 96, reqScale: 0.8, reqRot: -4,
 };
 
-function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward') {
+// How long a correct multiple-choice pick stays highlighted before the card moves on.
+const CHOICE_CORRECT_MS = 600;
+// Scheduling weights for multiple choice (mirrors src/scheduling/choices.py):
+// picking from a list is easier than recall, so a correct pick only counts as Hard.
+const CHOICE_CORRECT_RATING = 'Hard';
+const CHOICE_WRONG_RATING = 'Again';
+
+function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward', practiceChoice = false) {
   return {
     // Session state
     sessionToken: sessionToken,
     csrfToken: csrfToken,
     practiceDirection: practiceDirection,
+    practiceChoice: practiceChoice,
     deckName: '',
     totalCards: 0,
     cardsCompleted: 0,
@@ -233,17 +267,56 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward')
     },
 
     orientCards(cards) {
+      const mixed = this.practiceDirection === 'mixed';
       return cards.map((card, index) => {
         // The setting is deliberately predictable: reverse every second card,
         // rather than randomly changing direction while the learner practices.
-        const reverse = this.practiceDirection === 'mixed' && index % 2 === 1;
+        const reverse = mixed && index % 2 === 1;
+        // Multiple choice on every second card too. With reverse cards on, the
+        // pattern runs in fours so both directions get multiple choice:
+        // forward choice, reverse choice, forward flashcard, reverse flashcard.
+        // A card already failed this session comes back as a flashcard.
+        const choiceSlot = this.practiceChoice && card.status !== 'again'
+          && (mixed ? Math.floor(index / 2) % 2 === 0 : index % 2 === 0);
+        const options = choiceSlot && card.choices
+          ? (card.choices[reverse ? 'reverse' : 'forward'] || null)
+          : null;
         return {
           ...card,
           reverse,
+          options,
+          picked: null,
           prompt: reverse ? card.back : card.front,
           answer: reverse ? card.front : card.back,
         };
       });
+    },
+
+    // Multiple choice: lock in option `i`. A correct pick moves on by itself
+    // after a short highlight; a wrong one waits so the right answer can sink in.
+    pickOption(i) {
+      const card = this.currentCard;
+      if (!card || !card.options || card.picked != null || card.exiting) return;
+      if (i < 0 || i >= card.options.length) return;
+      card.picked = i;
+      if (card.options[i].correct) {
+        setTimeout(() => {
+          if (this.currentCard === card) this.continueChoice();
+        }, CHOICE_CORRECT_MS);
+      }
+    },
+
+    continueChoice() {
+      const card = this.currentCard;
+      if (!card || !card.options || card.picked == null) return;
+      this.submitRating(card.options[card.picked].correct ? CHOICE_CORRECT_RATING : CHOICE_WRONG_RATING);
+    },
+
+    choiceClass(card, i) {
+      if (card.picked == null) return '';
+      if (card.options[i].correct) return 'choice-correct';
+      if (i === card.picked) return 'choice-wrong';
+      return 'choice-dim';
     },
 
     get editTagFiltered() {
@@ -265,7 +338,8 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward')
     // Initialize: load all cards from backend
     async init() {
       try {
-        const response = await fetch(`/api/session/cards?token=${this.sessionToken}`);
+        const choiceParam = this.practiceChoice ? '&choice=1' : '';
+        const response = await fetch(`/api/session/cards?token=${this.sessionToken}${choiceParam}`);
         if (!response.ok) {
           throw new Error('Failed to load session');
         }
@@ -299,6 +373,8 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward')
 
     // Toggle card (show/hide answer). Both faces are already rendered.
     toggleCard() {
+      // Multiple-choice cards are answered by picking, not by flipping.
+      if (this.currentCard && this.currentCard.options) return;
       this.showBack = !this.showBack;
     },
 
@@ -310,12 +386,13 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward')
       const card = this.currentCard;
       if (!card || card.exiting) return;
       this.showBack = false;
-      if (rating === 'Again') this.requeue(card);
-      else this.dismiss(card, rating);
+      const mode = card.options ? 'choice' : null;
+      if (rating === 'Again') this.requeue(card, mode);
+      else this.dismiss(card, rating, mode);
     },
 
     // Again: two-phase whoosh-left → tuck-under, then push to the end of the queue.
-    requeue(card) {
+    requeue(card, mode = null) {
       // Where will this card land once requeued? = how many other live cards will
       // sit ahead of it. That decides the landing pose (see cardStyle):
       //   0          -> Case 2: it becomes the next card; return it to the front.
@@ -326,7 +403,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward')
       card.reqCase = ahead === 0 ? 2 : (ahead <= P.visible ? 3 : 1);
 
       card.exiting = 'req-out';  // phase 1: fling left, on top
-      this.syncRatingToBackend(card.stateId, 'Again');  // non-blocking (status: again)
+      this.syncRatingToBackend(card.stateId, 'Again', mode);  // non-blocking (status: again)
       const { reqOutMs: outMs, reqHoldMs: holdMs, reqUnderMs: underMs } = P;
 
       setTimeout(() => {
@@ -340,13 +417,16 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward')
           card.exiting = null;
           card.reqDepth = undefined;
           card.reqCase = undefined;
+          // A missed multiple-choice card comes back as a plain flashcard.
+          card.options = null;
+          card.picked = null;
           this.queue.push(card);
         }
       }, outMs + holdMs + underMs);
     },
 
     // Hard/Good/Easy: two-phase whoosh-right → fade, then remove from the queue.
-    dismiss(card, rating) {
+    dismiss(card, rating, mode = null) {
       // Advance progress immediately so the bar moves as the card flings out.
       this.cardsCompleted++;
       // Finality is robust via the completed count: Again never increments and
@@ -356,7 +436,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward')
 
       card.exiting = 'done-out';  // phase 1: fling right, on top
       // Keep the sync promise so the final card can await the redirect.
-      const sync = this.syncRatingToBackend(card.stateId, rating);
+      const sync = this.syncRatingToBackend(card.stateId, rating, mode);
 
       setTimeout(() => {
         if (card.exiting === 'done-out') card.exiting = 'done-fade';  // phase 2: fade
@@ -379,7 +459,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward')
 
     // Sync rating to backend. Returns parsed JSON when present, or null on
     // failure. Callers that don't care about the response can ignore it.
-    async syncRatingToBackend(stateId, rating) {
+    async syncRatingToBackend(stateId, rating, mode = null) {
       try {
         const resp = await fetch(`/api/session/rate?token=${this.sessionToken}`, {
           method: 'POST',
@@ -387,7 +467,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward')
             'Content-Type': 'application/x-www-form-urlencoded',
             'X-CSRFToken': this.csrfToken
           },
-          body: `card_state_id=${stateId}&rating=${rating}`
+          body: `card_state_id=${stateId}&rating=${rating}` + (mode ? `&mode=${mode}` : '')
         });
         const ct = resp.headers.get('content-type') || '';
         if (ct.includes('application/json')) {
@@ -602,6 +682,23 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward')
         return;
       }
 
+      // Multiple-choice card: digits pick an option; after a wrong pick,
+      // Space/Enter continues. Flag, edit and Escape still work as usual.
+      const top = this.currentCard;
+      if (top && top.options) {
+        const digit = /^(?:Digit|Numpad)?([1-9])$/.exec(key);
+        if (digit) {
+          e.preventDefault();
+          this.pickOption(Number(digit[1]) - 1);
+          return;
+        }
+        if (key === ' ' || key === 'Space' || key === 'Spacebar' || key === 'Enter') {
+          e.preventDefault();
+          if (top.picked != null) this.continueChoice();
+          return;
+        }
+      }
+
       // Space to flip card
       if (key === ' ' || key === 'Space' || key === 'Spacebar') {
         e.preventDefault();
@@ -791,6 +888,39 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward')
     .grade-btn { min-width: 0; min-height: 3rem; padding: .5rem .25rem; }
     .grade-btn .kbdhint { display: none; }
   }
+
+  /* ---- Multiple choice ---- */
+  .choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; width: 100%; }
+  .choice-btn {
+    display: flex; align-items: center; gap: .6rem;
+    min-width: 0; min-height: 3rem; padding: .55rem .75rem;
+    text-align: left; color: rgb(38 38 38);
+    background: #fff; border: 1px solid rgb(212 212 212); border-radius: .5rem;
+    transition: background-color .15s ease, border-color .15s ease, opacity .15s ease;
+  }
+  .choice-btn:not(:disabled):hover { border-color: rgb(115 115 115); background: rgb(250 250 250); }
+  .dark .choice-btn { background: rgb(38 38 38); border-color: rgb(64 64 64); color: rgb(229 229 229); }
+  .dark .choice-btn:not(:disabled):hover { border-color: rgb(163 163 163); background: rgb(45 45 45); }
+  .choice-key {
+    flex-shrink: 0; font-size: .7rem; line-height: 1; color: rgb(115 115 115);
+    border: 1px solid rgb(212 212 212); border-radius: .25rem; padding: .15rem .35rem;
+  }
+  .dark .choice-key { color: rgb(163 163 163); border-color: rgb(82 82 82); }
+  .choice-content { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .choice-content > * { margin: 0 !important; }
+  /* Image options sit centred, with a hairline so white areas (e.g. a flag's
+     white stripe) don't blend into the button. */
+  .choice-content img {
+    display: block; margin: 0 auto; max-height: 4rem; width: auto;
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .15);
+  }
+  .dark .choice-content img { box-shadow: 0 0 0 1px rgba(255, 255, 255, .2); }
+  .choice-btn.choice-correct { background: rgb(220 252 231); border-color: rgb(34 197 94); }
+  .choice-btn.choice-wrong { background: rgb(254 226 226); border-color: rgb(239 68 68); }
+  .dark .choice-btn.choice-correct { background: rgb(20 83 45); border-color: rgb(34 197 94); }
+  .dark .choice-btn.choice-wrong { background: rgb(127 29 29); border-color: rgb(239 68 68); }
+  .choice-btn.choice-dim { opacity: .45; }
+  @media (max-width: 639px) { .choice-key { display: none; } }
 
   .flag { position: absolute; top: .75rem; right: .75rem; z-index: 2; font-size: 1.15rem; line-height: 1; cursor: pointer; }
 
