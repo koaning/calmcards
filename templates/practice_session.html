@@ -4,7 +4,6 @@
 {% block content %}
 <div class="container mx-auto max-w-3xl px-4 py-2"
      x-data="practiceSession('{{ session.session_token }}', '{{ csrf_token }}', '{{ practice_direction }}', {{ 'true' if practice_choice else 'false' }})"
-     x-init="init()"
      @keydown.window="handleKey($event)">
 
   <!-- Header section with navigation and session info -->
@@ -79,7 +78,7 @@
             <template x-if="card.options">
               <div class="face-actions" x-show="card === currentCard" data-testid="choice-actions">
                 <div class="choice-grid">
-                  <template x-for="(opt, oi) in card.options" :key="oi">
+                  <template x-for="(opt, oi) in card.options" :key="`${oi}:${opt.content}`">
                     <button type="button"
                             class="choice-btn"
                             :class="choiceClass(card, oi)"

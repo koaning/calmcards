@@ -21,6 +21,7 @@ from werkzeug.security import generate_password_hash
 from werkzeug.serving import make_server
 
 from src.app import create_app
+from src.config import Config
 from src.extensions import db, limiter
 from src.models import (
     Card,
@@ -61,11 +62,18 @@ def _e2e_env() -> Generator[tuple[Flask, str, str], None, None]:
     with isolated_environment():
         db_fd, db_path = tempfile.mkstemp(suffix=".db")
 
-        app = create_app()
+        # Flask-SQLAlchemy builds its engine inside create_app(), so the file
+        # database must be in the config passed to it. Overriding the URI
+        # afterwards left the threaded server on one shared in-memory
+        # connection, and concurrent requests (e.g. several images at once)
+        # failed with sqlite3.InterfaceError.
+        class E2EConfig(Config):
+            SQLALCHEMY_DATABASE_URI = f"sqlite:///{db_path}"
+
+        app = create_app(E2EConfig)
         limiter.enabled = False
         app.config.update(
             TESTING=True,
-            SQLALCHEMY_DATABASE_URI=f"sqlite:///{db_path}",
             WTF_CSRF_ENABLED=False,
             WTF_CSRF_METHODS=[],
             WTF_CSRF_CHECK_DEFAULT=False,

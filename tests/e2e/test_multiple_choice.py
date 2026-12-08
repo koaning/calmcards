@@ -198,3 +198,46 @@ def test_image_answers_become_image_options(
     correct_src = re.search(r"\((/media/[0-9a-f]+)\)", fronts[prompt]).group(1)
     choices.locator(f'.choice-btn:has(img[src="{correct_src}"])').click()
     expect(choices.locator('[data-correct="true"] img')).to_have_attribute("src", correct_src)
+
+
+def test_choice_buttons_match_their_card_after_load(
+    authenticated_page: Page, app, test_user_id, clean_user_data,  # noqa: ARG001
+):
+    """One fetch per page load, so the rendered options and the answer key agree.
+
+    `init()` used to run twice (Alpine's automatic call plus `x-init`), and the
+    second payload's reshuffled options were checked against the first one's
+    button texts: the right answer could be marked wrong.
+    """
+    _seed(app, test_user_id)
+    page = authenticated_page
+    fetches = []
+    page.on("request", lambda r: "/api/session/cards" in r.url and fetches.append(r.url))
+
+    page.goto("/practice/start?tags=flags&choice=1")
+    top = page.locator('.deck-card[data-top="true"]')
+    choices = top.locator('[data-testid="choice-actions"]')
+    expect(choices).to_be_visible()
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(500)
+    assert len(fetches) == 1
+
+    labels = choices.locator(".choice-content").all_inner_texts()
+    state = page.evaluate(
+        "() => Alpine.$data(document.querySelector('[x-data^=practiceSession]'))"
+        ".currentCard.options.map(o => ({content: o.content, correct: o.correct}))"
+    )
+    assert [label.strip() for label in labels] == [o["content"] for o in state]
+
+    answer = top.locator('[data-face="prompt"]').inner_text().removeprefix("flag of ").strip()
+    assert [o["content"] for o in state if o["correct"]] == [answer]
+    choices.locator(".choice-btn", has_text=answer).click()
+    expect(choices.locator(".choice-wrong")).to_have_count(0)
+
+    def logged():
+        with app.app_context():
+            return Review.query.filter_by(user_id=test_user_id).count() == 1
+
+    _wait_for(logged)
+    with app.app_context():
+        assert Review.query.filter_by(user_id=test_user_id).one().rating == "Hard"
