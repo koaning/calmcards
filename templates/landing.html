@@ -56,7 +56,7 @@
 
     <ul>
       <li><strong>Minimal by default:</strong> One Python process, one SQLite file, local media folder, no external services, no telemetry, no public sign-up.</li>
-      <li><strong>FSRS scheduling:</strong> Reviews are scheduled with <a href="https://github.com/open-spaced-repetition/py-fsrs" target="_blank" rel="noopener">FSRS</a> instead of fixed intervals.</li>
+      <li><strong>FSRS scheduling:</strong> Reviews are scheduled with <a href="https://github.com/open-spaced-repetition/py-fsrs" target="_blank" rel="noopener">FSRS</a> instead of fixed intervals, with optional multiple-choice rounds that draw wrong answers from cards with the same tag.</li>
       <li><strong>Expressive Markdown cards:</strong> Code blocks, <code>&lt;terminal&gt;</code> snippets, KaTeX math, <code>&lt;fret-board&gt;</code> chords, drag-and-drop images, and unlabeled <code>&lt;geojson&gt;</code> maps.</li>
       <li><strong>Bulk import &amp; export:</strong> Load or dump your whole library as JSON, script it with the <a href="/docs/cli"><code>calmcards</code> CLI</a>, or use the full <a href="/docs/api">REST API</a>.</li>
       <li><strong>Study from anywhere:</strong> Fast keyboard-driven web UI, <code>calmcards review</code> TUI over SSH, and more in the <a href="/docs">docs</a>.</li>
@@ -74,8 +74,8 @@
 
     <div class="mb-4">
       <div class="flex justify-between items-center mb-2">
-        <span class="text-xs font-medium text-neutral-500 dark:text-neutral-400" x-text="`Progress: ${cardsCompleted} / ${totalCards}`">Progress: 0 / 5</span>
-        <span class="text-xs font-medium text-neutral-500 dark:text-neutral-400" x-text="`Remaining: ${remainingCards}`">Remaining: 5</span>
+        <span class="text-xs font-medium text-neutral-500 dark:text-neutral-400" x-text="`Progress: ${cardsCompleted} / ${totalCards}`">Progress: 0 / 6</span>
+        <span class="text-xs font-medium text-neutral-500 dark:text-neutral-400" x-text="`Remaining: ${remainingCards}`">Remaining: 6</span>
       </div>
       <div class="w-full bg-neutral-100 dark:bg-neutral-800 rounded-full h-1.5 overflow-hidden">
         <div class="bg-neutral-600 dark:bg-neutral-400 h-1.5 rounded-full transition-all duration-500 ease-in-out"
@@ -87,33 +87,7 @@
     <template x-if="sessionComplete">
       <div class="finish w-full bg-white dark:bg-neutral-900 rounded-lg border border-neutral-200 dark:border-neutral-800 p-8 min-h-[390px] flex flex-col items-center justify-center text-center"
            style="box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .18);">
-        <svg class="lifter w-52 h-auto text-neutral-800 dark:text-neutral-200" viewBox="0 0 240 200" role="img" aria-label="A happy brain lifting a barbell">
-          <g fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
-            <ellipse cx="120" cy="186" rx="52" ry="6" fill="currentColor" stroke="none" opacity=".08"/>
-            <path d="M106 150 l-6 26 h-11 M134 150 l6 26 h11"/>
-            <!-- arms, barbell and hands move together; arms start inside the brain so they never detach -->
-            <g class="lift">
-              <path d="M92 118 C64 104 58 74 70 44 M148 118 C176 104 182 74 170 44"/>
-              <path d="M34 44 H206" stroke-width="5"/>
-              <rect x="38" y="20" width="14" height="48" rx="3" fill="currentColor"/>
-              <rect x="26" y="28" width="10" height="32" rx="3" fill="currentColor"/>
-              <rect x="188" y="20" width="14" height="48" rx="3" fill="currentColor"/>
-              <rect x="204" y="28" width="10" height="32" rx="3" fill="currentColor"/>
-              <circle cx="70" cy="44" r="6.5" class="skin"/>
-              <circle cx="170" cy="44" r="6.5" class="skin"/>
-            </g>
-            <g class="brain">
-              <path class="skin" d="M72 124 C60 100 78 84 96 90 C100 72 126 70 133 86 C147 72 174 80 169 101 C188 106 187 137 169 141 C166 160 140 164 128 153 C117 166 89 163 88 149 C68 151 60 136 72 124 Z"/>
-              <path d="M121 87 C114 104 127 120 119 152" stroke-width="2.5"/>
-              <path d="M86 108 c8 -7 16 4 23 -2 M137 99 c6 6 14 -2 21 4 M90 138 c6 4 12 -4 18 0 M140 136 c6 -5 14 3 21 -2" stroke-width="2.5"/>
-              <path d="M101 120 q5 -6 10 0 M129 120 q5 -6 10 0"/>
-              <path d="M111 129 q9 8 18 0"/>
-              <ellipse cx="97" cy="128" rx="5" ry="3" fill="#f43f5e" stroke="none" opacity=".35"/>
-              <ellipse cx="143" cy="128" rx="5" ry="3" fill="#f43f5e" stroke="none" opacity=".35"/>
-            </g>
-            <path class="sweat" d="M186 86 q5 9 0 13 q-5 -4 0 -13 Z" fill="#7dd3fc" stroke-width="2"/>
-          </g>
-        </svg>
+        <div class="text-7xl leading-none select-none" role="img" aria-label="Thumbs up">&#128077;</div>
         <p class="mt-4 font-serif text-2xl font-semibold text-neutral-900 dark:text-neutral-100">Set complete.</p>
         <p class="mt-1 text-sm text-neutral-500 dark:text-neutral-400"
            x-text="`${totalCards} cards, ${reps} reps. Same time tomorrow?`"></p>
@@ -145,7 +119,32 @@
               <div class="face-body card-text markdown-body font-serif card-content"
                    data-face="prompt"
                    @click="card === currentCard && toggleCard()"></div>
-              <div class="face-actions" x-show="card === currentCard">
+              <!-- Multiple choice: pick the answer instead of flipping -->
+              <template x-if="card.options">
+                <div class="face-actions" x-show="card === currentCard" data-testid="choice-actions">
+                  <div class="choice-grid">
+                    <template x-for="(opt, oi) in card.options" :key="oi">
+                      <button type="button"
+                              class="choice-btn"
+                              :class="choiceClass(card, oi)"
+                              :disabled="card.picked != null"
+                              @click.stop="card === currentCard && pickOption(oi)">
+                        <span class="choice-key" x-text="oi + 1"></span>
+                        <span class="choice-content markdown-body card-content"
+                              x-init="$nextTick(() => window.renderCardContent && window.renderCardContent($el, opt.content))"></span>
+                      </button>
+                    </template>
+                  </div>
+                  <button x-show="card.picked != null && !card.options[card.picked].correct"
+                          @click.stop="continueChoice()"
+                          class="show-answer-btn bg-gray-700 hover:bg-gray-800 dark:bg-gray-600 dark:hover:bg-gray-500 text-white font-medium px-6 py-2.5 rounded-md transition-colors">
+                    Continue
+                  </button>
+                  <p class="hint" x-show="card.picked == null">Multiple choice &middot; <kbd>1</kbd>&ndash;<kbd x-text="card.options.length"></kbd> to choose</p>
+                  <p class="hint" x-show="card.picked != null && !card.options[card.picked].correct"><kbd>Space</kbd> to continue &middot; it comes back as a flashcard</p>
+                </div>
+              </template>
+              <div class="face-actions" x-show="card === currentCard && !card.options">
                 <button @click.stop="toggleCard()"
                         class="show-answer-btn bg-gray-700 hover:bg-gray-800 dark:bg-gray-600 dark:hover:bg-gray-500 text-white font-medium px-6 py-2.5 rounded-md transition-colors">
                   Show Answer
@@ -187,14 +186,12 @@
 
   <div class="prose max-w-none">
     <h2>Self-host</h2>
-    <p>Try it locally first:</p>
+    <p>Three commands get you running, on your laptop or on a server:</p>
 <pre><code class="language-bash">git clone https://github.com/koaning/calmcards.git &amp;&amp; cd calmcards
 uv run calmcards init    # create the database and your account
 uv run calmcards serve   # http://127.0.0.1:5000</code></pre>
 
-    <p>To run it on a server, point an HTTPS reverse proxy (e.g. Caddy) at <code>127.0.0.1:8080</code>, then deploy over SSH and create your account:</p>
-<pre><code class="language-bash">DEPLOY_HOST=user@cards.example.com make deploy
-ssh -t user@cards.example.com 'cd ~/calmcards &amp;&amp; uv run calmcards init'</code></pre>
+    <p>To keep it running on a server behind HTTPS, with backups on every update, follow the <a href="/docs/self-host">self-hosting guide</a>.</p>
 
     <p class="text-sm text-neutral-500 dark:text-neutral-400 mt-8">
       Full install notes: <a href="/llms.txt"><code>/llms.txt</code></a> &middot;
@@ -217,6 +214,18 @@ const P = {
   reqOutMs: 170, reqOutX: -80, reqOutRot: -8, reqHoldMs: 120,
   reqUnderMs: 320, reqX: -28, reqY: 96, reqScale: 0.8, reqRot: -4,
 };
+// Multiple choice, as on the practice page: a correct pick stays highlighted
+// this long and counts as Hard; a wrong pick counts as Again.
+const CHOICE_CORRECT_MS = 600;
+
+function shuffled(items) {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 
 function landingDeck() {
   const initialCards = JSON.parse(document.getElementById('demo-cards-data').textContent);
@@ -291,11 +300,42 @@ function landingDeck() {
         id: `${c.id}-${Date.now()}-${idx}`,
         flagged: false,
         exiting: null,
+        options: c.options ? shuffled(c.options) : null,
+        picked: null,
       }));
     },
 
     toggleCard() {
+      // Multiple-choice cards are answered by picking, not by flipping.
+      if (this.currentCard && this.currentCard.options) return;
       this.showBack = !this.showBack;
+    },
+
+    // A correct pick moves on by itself after a short highlight; a wrong one
+    // waits so the right answer can sink in.
+    pickOption(i) {
+      const card = this.currentCard;
+      if (!card || !card.options || card.picked != null || card.exiting) return;
+      if (i < 0 || i >= card.options.length) return;
+      card.picked = i;
+      if (card.options[i].correct) {
+        setTimeout(() => {
+          if (this.currentCard === card) this.continueChoice();
+        }, CHOICE_CORRECT_MS);
+      }
+    },
+
+    continueChoice() {
+      const card = this.currentCard;
+      if (!card || !card.options || card.picked == null) return;
+      this.submitRating(card.options[card.picked].correct ? 'Hard' : 'Again');
+    },
+
+    choiceClass(card, i) {
+      if (card.picked == null) return '';
+      if (card.options[i].correct) return 'choice-correct';
+      if (i === card.picked) return 'choice-wrong';
+      return 'choice-dim';
     },
 
     toggleFlag() {
@@ -329,6 +369,9 @@ function landingDeck() {
           card.exiting = null;
           card.reqDepth = undefined;
           card.reqCase = undefined;
+          // A missed multiple-choice card comes back as a plain flashcard.
+          card.options = null;
+          card.picked = null;
           this.queue.push(card);
         }
       }, outMs + holdMs + underMs);
@@ -360,6 +403,22 @@ function landingDeck() {
       if (rect.top > window.innerHeight * 0.75 || rect.bottom < window.innerHeight * 0.25) return;
 
       const key = e.key || e.code;
+      // Multiple-choice card: digits pick an option; after a wrong pick,
+      // Space/Enter continues.
+      const top = this.currentCard;
+      if (top && top.options) {
+        const digit = /^(?:Digit|Numpad)?([1-9])$/.exec(key);
+        if (digit) {
+          e.preventDefault();
+          this.pickOption(Number(digit[1]) - 1);
+          return;
+        }
+        if (key === ' ' || key === 'Space' || key === 'Spacebar' || key === 'Enter') {
+          e.preventDefault();
+          if (top.picked != null) this.continueChoice();
+          return;
+        }
+      }
       if (key === ' ' || key === 'Space' || key === 'Spacebar') {
         e.preventDefault();
         this.toggleCard();
@@ -517,23 +576,41 @@ function landingDeck() {
     .grade-btn .kbdhint { display: none; }
   }
 
-  /* Finish screen: pop in, then the brain does three reps and rests. */
+  /* Multiple choice (same look as templates/practice_session.html) */
+  .choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; width: 100%; }
+  .choice-btn {
+    display: flex; align-items: center; gap: .6rem;
+    min-width: 0; min-height: 3rem; padding: .55rem .75rem;
+    text-align: left; color: rgb(38 38 38);
+    background: #fff; border: 1px solid rgb(212 212 212); border-radius: .5rem;
+    transition: background-color .15s ease, border-color .15s ease, opacity .15s ease;
+  }
+  .choice-btn:not(:disabled):hover { border-color: rgb(115 115 115); background: rgb(250 250 250); }
+  .dark .choice-btn { background: rgb(38 38 38); border-color: rgb(64 64 64); color: rgb(229 229 229); }
+  .dark .choice-btn:not(:disabled):hover { border-color: rgb(163 163 163); background: rgb(45 45 45); }
+  .choice-key {
+    flex-shrink: 0; font-size: .7rem; line-height: 1; color: rgb(115 115 115);
+    border: 1px solid rgb(212 212 212); border-radius: .25rem; padding: .15rem .35rem;
+  }
+  .dark .choice-key { color: rgb(163 163 163); border-color: rgb(82 82 82); }
+  .choice-content { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .choice-content > * { margin: 0 !important; }
+  .choice-btn.choice-correct { background: rgb(220 252 231); border-color: rgb(34 197 94); }
+  .choice-btn.choice-wrong { background: rgb(254 226 226); border-color: rgb(239 68 68); }
+  .dark .choice-btn.choice-correct { background: rgb(20 83 45); border-color: rgb(34 197 94); }
+  .dark .choice-btn.choice-wrong { background: rgb(127 29 29); border-color: rgb(239 68 68); }
+  .choice-btn.choice-dim { opacity: .45; }
+  @media (max-width: 639px) { .choice-key { display: none; } }
+
+  /* Finish screen: pop in. */
   .finish { animation: finish-in 260ms cubic-bezier(.22, 1, .36, 1); }
   @keyframes finish-in { from { opacity: 0; transform: scale(.96); } }
-  .lifter .skin { fill: #fbd5dc; }
-  .dark .lifter .skin { fill: #7f4a55; }
-  .lifter .lift { animation: rep 1.1s cubic-bezier(.45, 0, .55, 1) 300ms 3; }
-  .lifter .brain { transform-box: fill-box; transform-origin: 50% 100%; animation: strain 1.1s cubic-bezier(.45, 0, .55, 1) 300ms 3; }
-  .lifter .sweat { opacity: 0; animation: sweat 1.1s ease-out 1.4s 2; }
-  @keyframes rep { 50% { transform: translateY(14px); } }
-  @keyframes strain { 50% { transform: scale(1.03, .96); } }
-  @keyframes sweat { 20% { opacity: 1; } 100% { opacity: 0; transform: translate(4px, 14px); } }
 
   .flag { position: absolute; top: .75rem; right: .75rem; z-index: 2; font-size: 1.15rem; line-height: 1; cursor: pointer; }
 
   @media (prefers-reduced-motion: reduce) {
     .deck-card, .deck-card[data-exiting] { transition-duration: .01ms !important; }
-    .face-answer, .finish, .lifter .lift, .lifter .brain, .lifter .sweat { animation: none; }
+    .face-answer, .finish { animation: none; }
   }
 </style>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/card-content.css') }}">

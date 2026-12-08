@@ -20,6 +20,10 @@ Every page on this site has a Markdown twin — append `.md` to any docs URL (e.
 - [API v1 reference](/docs/api) — programmatic access with Bearer tokens.
 - [Handheld client](/docs/handheld) — offline reviews on a PortMaster / LÖVE device.
 
+## Hosting
+
+- [Self-hosting](/docs/self-host) — run CalmCards on your own Linux server, behind HTTPS.
+
 ## Reference
 
 - [Keyboard shortcuts](/docs/shortcuts) — fast hands win.

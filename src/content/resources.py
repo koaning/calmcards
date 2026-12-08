@@ -29,6 +29,7 @@ class Section:
 SECTIONS_STRUCTURE: tuple[tuple[str, tuple[str, ...]], ...] = (
     ('Writing cards', ('formatting', 'widgets', 'math', 'chords', 'maps', 'custom-html')),
     ('Library & integrations', ('import-export', 'cli', 'api', 'handheld')),
+    ('Hosting', ('self-host',)),
     ('Reference', ('shortcuts',)),
 )
 
