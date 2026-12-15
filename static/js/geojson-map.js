@@ -243,6 +243,7 @@
         bounds: parseBbox(el.getAttribute('data-bbox')) || extent(data),
         zoom: el.hasAttribute('data-zoom') ? Number(el.getAttribute('data-zoom')) : null,
         fitted: false,
+        userMoved: false,
       };
       maps.push(entry);
       el.geojsonMap = map;  // handy for debugging and tests
@@ -250,12 +251,34 @@
       map.on('style.load', function () { addOverlay(entry); });
       if (map.style && map.style._loaded) addOverlay(entry);
 
+      // Start the compact attribution collapsed to its (i) button; MapLibre
+      // opens it once the sources' attribution arrives, which covers much of
+      // a small map. The (i) button still opens it.
+      var collapseAttribution = function () {
+        var attrib = el.querySelector('.maplibregl-ctrl-attrib.maplibregl-compact-show');
+        if (attrib) attrib.classList.remove('maplibregl-compact-show');
+      };
+      map.once('load', collapseAttribution);
+      map.once('idle', collapseAttribution);
+
+      // Once the learner drags or zooms, stop reframing on resize.
+      map.on('movestart', function (e) {
+        if (e.originalEvent) entry.userMoved = true;
+      });
+
       // Cards are often rendered while hidden (the answer side, a flipping
-      // deck). The map measures its container, so (re)fit once it has a size.
+      // deck), and a map without a fixed height grows and shrinks with the
+      // room its card leaves (flipping, multiple-choice buttons, window
+      // resizes). The map measures its container, so resize and refit
+      // whenever that size changes.
+      var lastSize = '';
       var refresh = function () {
         if (!el.isConnected || el.clientWidth === 0 || el.clientHeight === 0) return;
+        var size = el.clientWidth + 'x' + el.clientHeight;
+        if (size === lastSize && entry.fitted) return;
+        lastSize = size;
         map.resize();
-        if (!entry.fitted) {
+        if (!entry.fitted || !entry.userMoved) {
           entry.fitted = true;
           fit(entry);
         }

@@ -105,11 +105,13 @@
               </div>
             </template>
             <div class="face-actions" x-show="card === currentCard && !card.options">
-              <button @click.stop="toggleCard()"
-                      class="show-answer-btn bg-gray-700 hover:bg-gray-800 dark:bg-gray-600 dark:hover:bg-gray-500 text-white font-medium px-6 py-2.5 rounded-md transition-colors">
-                Show Answer
+              <!-- No big button: tapping the card shows the answer. This hint is
+                   the only cue, so it stays visible on phones too. -->
+              <button type="button" class="hint reveal-hint" aria-label="Show answer"
+                      @click.stop="toggleCard()">
+                <span class="reveal-desktop"><kbd>Space</kbd> or click the card to show the answer &middot; <kbd>f</kbd> to flag</span>
+                <span class="reveal-mobile">Tap the card to show the answer</span>
               </button>
-              <p class="hint"><kbd>Space</kbd> to show answer &middot; <kbd>f</kbd> to flag</p>
             </div>
           </div>
 
@@ -871,6 +873,13 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
   .hint { font-size: .72rem; color: rgb(115 115 115); text-align: center; }
   .dark .hint { color: rgb(163 163 163); }
   @media (max-width: 640px) { .hint { display: none; } }
+  .reveal-hint { display: block; padding: .25rem .5rem; cursor: pointer; }
+  .reveal-mobile { display: none; }
+  @media (max-width: 640px) {
+    .reveal-hint { display: block; font-size: .85rem; padding: .5rem 1rem; }
+    .reveal-desktop { display: none; }
+    .reveal-mobile { display: inline; }
+  }
 
   .grade-row { display: flex; gap: .6rem; width: 100%; }
   .grade-btn {

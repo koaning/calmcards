@@ -38,7 +38,11 @@ STYLE_PROPS = [
 # a page-global menu counter and a measured font scale. It is never seen, so
 # leave it out of the comparison. Likewise MapLibre's controls (their layout
 # and attribution depend on width and tile-load timing) and canvas pixel sizes.
+# A map without a `height` stretches to fill a review card (a flex layout and
+# tighter margins) but not the docs column, so skip those properties there.
 SNAPSHOT_JS = """(el, props) => {
+  const FILL_LAYOUT = ['display', 'margin-top', 'margin-bottom'];
+  const fills = n => n.matches('.geojson-map[data-fill], :has(> .geojson-map[data-fill])');
   const skip = n => n.closest('mjx-container, .maplibregl-control-container');
   const nodes = [el, ...el.querySelectorAll('*')].filter(n => !skip(n));
   const clone = el.cloneNode(true);
@@ -51,7 +55,8 @@ SNAPSHOT_JS = """(el, props) => {
     html: clone.innerHTML,
     styles: nodes.map(n => {
       const cs = getComputedStyle(n);
-      return [n.tagName, ...props.map(p => cs.getPropertyValue(p))];
+      return [n.tagName, ...props.map(p =>
+        fills(n) && FILL_LAYOUT.includes(p) ? '(fill)' : cs.getPropertyValue(p))];
     }),
   };
 }"""
