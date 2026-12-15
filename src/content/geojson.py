@@ -150,6 +150,9 @@ def render_geojson(source: str, bbox=None, height=None, zoom=None) -> str:
     except GeoJSONError as exc:
         return f'<div class="geojson-error">Map could not be drawn: {html.escape(str(exc))}</div>'
 
+    # Without an explicit height the map fills the space its card leaves
+    # (see static/css/geojson.css); elsewhere it falls back to DEFAULT_HEIGHT.
+    fill = height is None or str(height).strip() == ''
     attrs = [
         'class="geojson-map"',
         f'data-geojson="{html.escape(json.dumps(data, separators=(",", ":")))}"',
@@ -158,7 +161,10 @@ def render_geojson(source: str, bbox=None, height=None, zoom=None) -> str:
         attrs.append(f'data-bbox="{",".join(f"{v:g}" for v in frame)}"')
     if zoom_level is not None:
         attrs.append(f'data-zoom="{zoom_level:g}"')
-    attrs.append(f'style="height:{_height(height)}px"')
+    if fill:
+        attrs.append('data-fill="true"')
+    else:
+        attrs.append(f'style="height:{_height(height)}px"')
     return f'<div {" ".join(attrs)}></div>'
 
 

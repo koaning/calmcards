@@ -27,8 +27,18 @@ def _geojson_attr(rendered: str):
 def test_point_becomes_map_placeholder():
     out = render_geojson(POINT)
     assert out.startswith('<div class="geojson-map"')
+    assert 'data-fill="true"' in out
     assert _geojson_attr(out) == json.loads(POINT)
-    assert 'height:320px' in out
+    # No height given: the map fills its card, so no fixed inline height.
+    assert 'style=' not in out
+
+
+def test_explicit_height_keeps_fixed_size():
+    out = render_geojson(POINT, height='130')
+    assert out.startswith('<div class="geojson-map"')
+    assert 'data-fill' not in out
+    assert 'height:130px' in out
+    assert 'height:320px' in render_geojson(POINT, height='tall')  # unparsable → default
 
 
 def test_attributes_are_validated():

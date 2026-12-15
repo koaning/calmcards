@@ -14,6 +14,31 @@
 	text-align: left;
 }
 
+/* No `height` on the tag: 320px by default (docs, previews, card pages)… */
+.geojson-map[data-fill] {
+	height: 320px;
+}
+
+/* …but on a review card, grow into whatever room the card face leaves, so the
+   map is large in flip mode and still fits above multiple-choice buttons.
+   The map's ResizeObserver resizes and refits it as that room changes. */
+.face-body:has(> .geojson-map[data-fill]) {
+	display: flex;
+	flex-direction: column;
+}
+.face-body:has(> .geojson-map[data-fill]) > * {
+	flex-shrink: 0;
+}
+.face-body > .geojson-map[data-fill] {
+	flex: 1 1 0;
+	height: auto;
+	min-height: 110px;
+	margin: 0.5rem auto 0;
+}
+.face-body > .geojson-map[data-fill]:first-child {
+	margin-top: 0;
+}
+
 .geojson-map .maplibregl-ctrl-attrib {
 	font-size: 10px;
 }

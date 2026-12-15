@@ -58,7 +58,7 @@ A `FeatureCollection` holds any mix of points, lines and areas. A `label` proper
 
 - `bbox="west,south,east,north"` sets the area to show, in degrees. Use it to zoom out around a city, e.g. `bbox="-10,35,4,44"` for all of Iberia. Without it, the map fits your shapes.
 - `zoom` sets how much of the world to show around your shapes: `0` is the whole world, about `5` a country, `7` a region, `10` a city, `14` a neighbourhood. Without it, the map zooms to fit your shapes snugly. Combine it with `bbox` to centre on a different spot.
-- `height` is the map height in pixels (default 320).
+- `height` is the map height in pixels. Without it, the map grows to fill the space the card leaves (in both flashcard and multiple-choice practice), or is 320 pixels tall elsewhere. Leave it out unless you want a fixed size.
 
 ## Feature properties
 
