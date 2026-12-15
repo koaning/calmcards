@@ -41,15 +41,16 @@ def build_activity_overview(user_id):
     activity = {_as_date(day): cards for day, cards in card_rows}
 
     # Browser practice sessions per day, for the heatmap tooltip only
-    sessions = (
-        PracticeSession.query
+    session_rows = (
+        db.session.query(
+            func.date(PracticeSession.start_time).label('day'),
+            func.count(PracticeSession.id).label('sessions'),
+        )
         .filter(PracticeSession.user_id == user_id, PracticeSession.start_time >= since)
+        .group_by('day')
         .all()
     )
-    session_counts = {}
-    for s in sessions:
-        day = s.start_time.date()
-        session_counts[day] = session_counts.get(day, 0) + 1
+    session_counts = {_as_date(day): count for day, count in session_rows}
 
     max_count = max(activity.values()) if activity else 0
 

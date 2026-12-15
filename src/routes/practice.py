@@ -2,6 +2,7 @@
 import json
 import random
 import uuid
+from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 
 from flask import (
@@ -17,12 +18,12 @@ from flask import (
 )
 from flask_login import current_user, login_required
 from fsrs import Rating
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, func, insert, or_, select
 from sqlalchemy.orm import joinedload
 
 from src.content.markdown import preprocess_markdown
 from src.extensions import db
-from src.models import Card, PracticeSession, ReviewMode, SessionCardState, Tag
+from src.models import Card, PracticeSession, ReviewMode, SessionCardState, Tag, card_tags
 from src.scheduling.choices import CORRECT_RATING, WRONG_RATING, build_options, single_tag
 from src.scheduling.review import apply_rating
 from src.scheduling.scheduler import calculate_session_stats
@@ -78,23 +79,29 @@ def practice_home():
     """Practice landing page: stats + Quick Start + customize form."""
     now = datetime.now(UTC)
 
-    cards = Card.query.filter_by(user_id=current_user.id).all()
+    card_rows = db.session.execute(
+        select(
+            Card.id,
+            Card.flagged,
+            Card.last_rating,
+            Card.difficulty,
+            Card.last_reviewed,
+            Card.next_due,
+        ).where(Card.user_id == current_user.id)
+    ).all()
 
-    due_count = 0
-    new_count = 0
-    flagged_count = 0
-    for c in cards:
-        nd = c.next_due
-        if nd and nd.tzinfo is None:
-            nd = nd.replace(tzinfo=UTC)
-        if nd is None:
-            new_count += 1
-        elif nd <= now:
-            due_count += 1
-        if c.flagged:
-            flagged_count += 1
+    tag_rows = db.session.execute(
+        select(card_tags.c.card_id, Tag.name)
+        .join(Tag, Tag.id == card_tags.c.tag_id)
+        .where(Tag.user_id == current_user.id)
+    ).all()
+    tags_by_card = defaultdict(list)
+    for card_id, tag_name in tag_rows:
+        tags_by_card[card_id].append(tag_name)
 
-    tags = Tag.query.filter_by(user_id=current_user.id).order_by(Tag.name).all()
+    tags = db.session.execute(
+        select(Tag.name).where(Tag.user_id == current_user.id).order_by(Tag.name)
+    ).all()
 
     def iso_utc(dt):
         if dt is None:
@@ -103,24 +110,37 @@ def practice_home():
             dt = dt.replace(tzinfo=UTC)
         return dt.isoformat()
 
-    practice_cards_data = [
-        {
-            'id': card.id,
-            'flagged': card.flagged,
-            'tags': [tag.name for tag in card.tags],
-            'last_rating': card.last_rating,
-            'difficulty': card.difficulty,
-            'last_reviewed': iso_utc(card.last_reviewed),
-            'next_due': iso_utc(card.next_due),
-        }
-        for card in cards
-    ]
+    due_count = 0
+    new_count = 0
+    flagged_count = 0
+    practice_cards_data = []
+    for card_id, flagged, last_rating, difficulty, last_reviewed, next_due in card_rows:
+        nd = next_due
+        if nd and nd.tzinfo is None:
+            nd = nd.replace(tzinfo=UTC)
+        if nd is None:
+            new_count += 1
+        elif nd <= now:
+            due_count += 1
+        if flagged:
+            flagged_count += 1
+
+        practice_cards_data.append({
+            'id': card_id,
+            'flagged': flagged,
+            'tags': tags_by_card.get(card_id, []),
+            'last_rating': last_rating,
+            'difficulty': difficulty,
+            'last_reviewed': iso_utc(last_reviewed),
+            'next_due': iso_utc(next_due),
+        })
+
     return render_template(
         'practice.html',
         due_count=due_count,
         new_count=new_count,
         flagged_count=flagged_count,
-        total_count=len(cards),
+        total_count=len(card_rows),
         quick_start_count=due_count + new_count,
         practice_cards_data=practice_cards_data,
         practice_now=now.isoformat(),
@@ -164,12 +184,14 @@ def start_practice_session():
         if active_session:
             return redirect(url_for('practice.practice_session', token=active_session.session_token))
 
-    # Get cards for this user, optionally filtered by tags / flagged / performance
-    query = Card.query.filter_by(user_id=current_user.id)
+    # Build filtered card-id query without hydrating full Card text/tags.
+    now = datetime.now(UTC)
+    now_naive = now.replace(tzinfo=None)
+    base_stmt = select(Card.id).where(Card.user_id == current_user.id)
     if tag_names:
-        query = query.filter(Card.tags.any(Tag.name.in_(tag_names)))
+        base_stmt = base_stmt.where(Card.tags.any(Tag.name.in_(tag_names)))
     if flagged_only:
-        query = query.filter(Card.flagged.is_(True))
+        base_stmt = base_stmt.where(Card.flagged.is_(True))
 
     # Apply performance filters. These usually apply to cards that have been reviewed.
     # If include_new is True, we want to make sure new cards are NOT excluded by these filters.
@@ -181,87 +203,74 @@ def start_practice_session():
     if max_diff is not None:
         perf_filters.append(Card.difficulty <= max_diff)
     if last_seen_days is not None:
-        cutoff = datetime.now(UTC) - timedelta(days=last_seen_days)
+        cutoff = (now - timedelta(days=last_seen_days)).replace(tzinfo=None)
         perf_filters.append(Card.last_reviewed >= cutoff)
 
     if perf_filters:
         if include_new:
             # Performance filters apply only to reviewed cards.
             # We include: (reviewed AND matches filters) OR (not reviewed).
-            query = query.filter(or_(
+            base_stmt = base_stmt.where(or_(
                 and_(Card.last_reviewed.is_not(None), *perf_filters),
                 Card.last_reviewed.is_(None)
             ))
         else:
             # Performance filters apply only to reviewed cards.
-            query = query.filter(and_(Card.last_reviewed.is_not(None), *perf_filters))
+            base_stmt = base_stmt.where(and_(Card.last_reviewed.is_not(None), *perf_filters))
 
-    cards = query.all()
+    # Select up to card_count rows: due cards first, then new cards, then other (custom_session).
+    practice_cards = list(db.session.execute(
+        base_stmt.where(Card.next_due.is_not(None), Card.next_due <= now_naive).limit(card_count)
+    ).all())
 
-    if not cards:
-        flash('No cards to practice.')
-        return redirect(url_for('practice.practice_home'))
-
-    # Create a new practice session
-    session = PracticeSession(
-        user_id=current_user.id,
-        start_time=datetime.now(UTC),
-        last_activity=datetime.now(UTC),
-        session_token=str(uuid.uuid4()),
-        tag_filter=tags_param if tags_param else None
-    )
-    db.session.add(session)
-    db.session.flush()
-
-    # Separate due cards, new cards, and other filtered cards
-    due_cards = []
-    new_cards = []
-    other_cards = []
-
-    now = datetime.now(UTC)
-    for card in cards:
-        next_due = card.next_due
-        if next_due and next_due.tzinfo is None:
-            next_due = next_due.replace(tzinfo=UTC)
-
-        if next_due and next_due <= now:
-            due_cards.append(card)
-        elif next_due is None:
-            new_cards.append(card)
-        else:
-            other_cards.append(card)
-
-    practice_cards = due_cards[:card_count]
     if include_new and len(practice_cards) < card_count:
         remaining_slots = card_count - len(practice_cards)
-        practice_cards.extend(new_cards[:remaining_slots])
+        practice_cards.extend(db.session.execute(
+            base_stmt.where(Card.next_due.is_(None)).limit(remaining_slots)
+        ).all())
 
     if custom_session and len(practice_cards) < card_count:
         remaining_slots = card_count - len(practice_cards)
-        practice_cards.extend(other_cards[:remaining_slots])
+        practice_cards.extend(db.session.execute(
+            base_stmt.where(Card.next_due.is_not(None), Card.next_due > now_naive).limit(remaining_slots)
+        ).all())
 
     if not practice_cards:
-        flash('No cards are due for review.')
-        db.session.rollback()
+        has_any = db.session.execute(base_stmt.limit(1)).first() is not None
+        flash('No cards are due for review.' if has_any else 'No cards to practice.')
         return redirect(url_for('practice.practice_home'))
 
     # Preserve which cards qualify for the session, but vary their presentation order.
     random.shuffle(practice_cards)
 
-    # Create card states for the session
-    for i, card in enumerate(practice_cards):
-        card_state = SessionCardState(
-            session_id=session.id,
-            card_id=card.id,
-            status='pending',
-            position=i
-        )
-        db.session.add(card_state)
+    # Create a new practice session and bulk-insert its SessionCardState rows.
+    session_token = str(uuid.uuid4())
+    session = PracticeSession(
+        user_id=current_user.id,
+        start_time=now,
+        last_activity=now,
+        session_token=session_token,
+        tag_filter=tags_param if tags_param else None,
+        total_cards=len(practice_cards),
+    )
+    db.session.add(session)
+    db.session.flush()
 
-    session.total_cards = len(practice_cards)
+    db.session.execute(
+        insert(SessionCardState),
+        [
+            {
+                'session_id': session.id,
+                'card_id': card.id,
+                'status': 'pending',
+                'position': i,
+            }
+            for i, card in enumerate(practice_cards)
+        ],
+    )
     db.session.commit()
 
-    session_args = {'token': session.session_token}
+    session_args = {'token': session_token}
     if practice_direction != 'forward':
         session_args['direction'] = practice_direction
     # Multiple choice draws its wrong options from one tag, so it only applies
@@ -528,21 +537,20 @@ def get_session_cards():
         return jsonify({'error': 'Session already completed'}), 400
 
     card_states = (SessionCardState.query
-                   .options(joinedload(SessionCardState.card).joinedload(Card.tags))
+                   .options(joinedload(SessionCardState.card).selectinload(Card.tags))
                    .filter_by(session_id=session.id)
                    .filter(SessionCardState.status.in_(['pending', 'again']))
                    .order_by(SessionCardState.position)
-                   .options(joinedload(SessionCardState.card).joinedload(Card.tags))
                    .all())
 
     # Multiple choice: options for both directions, drawn from the session's one tag.
     choice_tag = single_tag(session.tag_filter) if _wants_choice(request.args) else None
     choice_pool = []
     if choice_tag:
-        choice_pool = (Card.query
-                       .filter_by(user_id=current_user.id)
-                       .filter(Card.tags.any(Tag.name == choice_tag))
-                       .all())
+        choice_pool = db.session.execute(
+            select(Card.id, Card.front, Card.back)
+            .where(Card.user_id == current_user.id, Card.tags.any(Tag.name == choice_tag))
+        ).all()
 
     cards_data = []
     for cs in card_states:

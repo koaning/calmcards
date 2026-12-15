@@ -12,6 +12,7 @@ from functools import wraps
 from flask import Blueprint, Response, current_app, g, jsonify, request
 from fsrs import Rating
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import selectinload
 
 from src.api_keys import find_user_for_api_key
 from src.content.plain_text import hosted_image_hashes, markdown_to_plain_text, needs_browser
@@ -46,7 +47,8 @@ def api_key_required(view):
         user = find_user_for_api_key(request_api_key())
         if not user:
             return _error('Invalid or missing API key', 401)
-        db.session.commit()
+        if db.session.dirty:
+            db.session.commit()
         g.api_user = user
         return view(*args, **kwargs)
     return wrapped
@@ -132,7 +134,7 @@ def list_cards():
 
     page = max(request.args.get('page', 1, type=int), 1)
     per_page = min(max(request.args.get('per_page', 50, type=int), 1), 200)
-    cards = query.offset((page - 1) * per_page).limit(per_page).all()
+    cards = query.options(selectinload(Card.tags)).offset((page - 1) * per_page).limit(per_page).all()
 
     return jsonify({
         'cards': [_serialize_card(card) for card in cards],

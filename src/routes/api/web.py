@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 from flask import abort, jsonify, request
 from flask_login import current_user, login_required
+from sqlalchemy.orm import selectinload
 
 from src.content.markdown import preprocess_markdown
 from src.extensions import db
@@ -193,7 +194,12 @@ def api_bulk_tag():
         if str(t).strip()
     }
 
-    cards = Card.query.filter(Card.user_id == current_user.id, Card.id.in_(ids)).all()
+    cards = (
+        Card.query
+        .options(selectinload(Card.tags))
+        .filter(Card.user_id == current_user.id, Card.id.in_(ids))
+        .all()
+    )
     if not cards:
         return jsonify({'success': True, 'count': 0})
 
@@ -296,7 +302,7 @@ def api_cards():
     page = request.args.get('page', 1, type=int)
     per_page = request.args.get('per_page', 50, type=int)
     per_page = min(per_page, 200)  # cap
-    cards = query.offset((page - 1) * per_page).limit(per_page).all()
+    cards = query.options(selectinload(Card.tags)).offset((page - 1) * per_page).limit(per_page).all()
 
     result = []
     for card in cards:
