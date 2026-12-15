@@ -7,6 +7,7 @@ are intentionally not merged.
 """
 from flask import jsonify, request
 from sqlalchemy import func
+from sqlalchemy.orm import selectinload
 
 from src.api_keys import find_user_for_api_key
 from src.content.markdown import preprocess_markdown
@@ -26,8 +27,10 @@ def _cli_api_user_id():
             'error': 'Invalid or missing API key',
         }), 401)
 
-    db.session.commit()
-    return user.id, None
+    user_id = user.id
+    if db.session.dirty:
+        db.session.commit()
+    return user_id, None
 
 
 def _parse_tag_names(tags_input):
@@ -86,7 +89,7 @@ def api_cli_cards():
         return error
 
     tag_name = request.args.get('tag', '').strip().lower()
-    query = Card.query.filter_by(user_id=user_id).order_by(Card.id)
+    query = Card.query.options(selectinload(Card.tags)).filter_by(user_id=user_id).order_by(Card.id)
     if tag_name:
         query = query.filter(Card.tags.any(Tag.name == tag_name))
 

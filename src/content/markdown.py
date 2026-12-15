@@ -1,3 +1,4 @@
+import html
 import re
 
 from jinja2 import Template
@@ -135,6 +136,37 @@ def outside_code(content: str, transform) -> str:
     return "".join(parts)
 
 
+_TERMINAL_TAG_RE = re.compile(
+    r'<terminal\b(?P<attrs>[^>]*)>(?P<body>.*?)</terminal\s*>',
+    flags=re.DOTALL | re.IGNORECASE,
+)
+_ATTR_RE = re.compile(r'([a-zA-Z][\w-]*)\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+))')
+
+
+def _terminal_attrs(raw: str) -> dict[str, str]:
+    return {
+        match.group(1).lower(): html.unescape(next(g for g in match.groups()[1:] if g is not None))
+        for match in _ATTR_RE.finditer(raw or '')
+    }
+
+
+def expand_terminal_tags(content: str) -> str:
+    """Replace every ``<terminal>…</terminal>`` in ``content`` with its widget HTML."""
+    if '<terminal' not in content.lower():
+        return content
+
+    def replace(match: re.Match) -> str:
+        attrs = _terminal_attrs(match.group('attrs'))
+        kwargs = {}
+        if 'title' in attrs:
+            kwargs['title'] = attrs['title']
+        if 'theme' in attrs:
+            kwargs['theme'] = attrs['theme']
+        return str(terminal(match.group('body'), **kwargs))
+
+    return _TERMINAL_TAG_RE.sub(replace, content)
+
+
 class CustomMarkdownParser:
     def __init__(self):
         self.parser = CustomHTMLParser()
@@ -148,19 +180,18 @@ class CustomMarkdownParser:
     def _maybe_replace_widgets(self, chunk: str) -> str:
         if not chunk:
             return chunk
-        # <geojson> is expanded by regex rather than the mohtml parser: its body
-        # is JSON, which the parser would first run through Markdown.
+        # Expand <geojson> and <terminal> by regex rather than mohtml's HTML
+        # balancer: <geojson>'s body is JSON, and regex expansion avoids ~1 ms
+        # per <terminal> tag of html.parser + markdown round-tripping.
         chunk = expand_geojson_tags(chunk)
-        # Only run the HTML-balancing parser when a registered tag actually
-        # appears as a tag (`<terminal`, not the bare word "terminal"). The old
-        # substring check fed innocent chunks through the balancer, which
-        # auto-closed any unclosed <pre><code> at chunk boundaries.
+        chunk = expand_terminal_tags(chunk)
+        # Only run the HTML-balancing parser when another registered tag
+        # actually appears as a tag (`<highlight`, not a bare word).
         if any(f'<{name}' in chunk for name in self.parser.components):
             return self.parser(chunk)
         return chunk
 
 markdown_parser = CustomMarkdownParser()
-markdown_parser.register("terminal")(terminal)
 markdown_parser.register("highlight")(highlight)
 
 

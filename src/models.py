@@ -78,7 +78,7 @@ class Card(db.Model):
     updated_at = db.Column(db.DateTime, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC), nullable=False)
 
     # Many-to-many relationship with tags
-    tags = db.relationship('Tag', secondary=card_tags, lazy='subquery',
+    tags = db.relationship('Tag', secondary=card_tags, lazy='select',
                            backref=db.backref('cards', lazy=True))
 
     __table_args__ = (

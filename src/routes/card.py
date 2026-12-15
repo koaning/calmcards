@@ -2,6 +2,7 @@
 import io
 import json
 import uuid
+from collections import Counter
 from datetime import UTC
 
 from flask import (
@@ -15,8 +16,8 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
-from sqlalchemy import bindparam, delete, func, or_, select, text
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy import bindparam, delete, or_, select, text
+from sqlalchemy.orm import selectinload
 
 from src.content.markdown import preprocess_markdown
 from src.extensions import db
@@ -156,9 +157,6 @@ def view_cards():
     else:
         query = query.order_by(Card.id.asc()) if sort_order == 'asc' else query.order_by(Card.id.desc())
 
-    # Eagerly load tags to avoid N+1 query issue when iterating through cards
-    query = query.options(selectinload(Card.tags))
-
     # Paginate the results
     pagination = query.paginate(page=page, per_page=per_page, error_out=False)
     cards = pagination.items
@@ -290,10 +288,10 @@ def upload_cards():
             flash('No cards found in the file', 'error')
             return render_template('upload_cards.html')
 
-        # Process cards with UUID-aware logic
-        new_cards_added = 0
-        cards_updated = 0
-        duplicates_skipped = 0
+        # Parse, sanitize, and validate all cards before touching the database.
+        parsed_cards = []
+        uploaded_uuids = set()
+        all_tag_names = set()
 
         for card_data in cards_data:
             if not isinstance(card_data, dict) or 'front' not in card_data or 'back' not in card_data:
@@ -319,51 +317,84 @@ def upload_cards():
             # Extract tags from card data
             card_tag_names = []
             if 'tags' in card_data and isinstance(card_data['tags'], list):
-                card_tag_names = [str(t).strip().lower() for t in card_data['tags'] if str(t).strip()]
+                card_tag_names = list(dict.fromkeys(
+                    str(t).strip().lower() for t in card_data['tags'] if str(t).strip()
+                ))
             if 'category' in card_data and card_data['category']:
                 cat = str(card_data['category']).strip().lower()
                 if cat and cat not in card_tag_names:
                     card_tag_names.append(cat)
 
-            existing_card = None
-
-            # Priority 1: Check for UUID match
             if card_uuid:
-                existing_card = (Card.query
-                               .filter_by(user_id=current_user.id, card_uuid=card_uuid)
-                               .first())
+                uploaded_uuids.add(card_uuid)
+            all_tag_names.update(card_tag_names)
+            parsed_cards.append((front, back, card_uuid, card_tag_names))
 
-                if existing_card:
+        # Prefetch existing fronts/UUIDs, matched cards for update, and all tags in bulk.
+        existing_rows = db.session.execute(
+            select(Card.card_uuid, Card.front).where(Card.user_id == current_user.id)
+        ).all()
+        front_counts = Counter(existing_front.strip().lower() for _, existing_front in existing_rows)
+        existing_uuids = {existing_uuid for existing_uuid, _ in existing_rows}
+
+        matched_uuids = uploaded_uuids & existing_uuids
+        cards_by_uuid = {}
+        if matched_uuids:
+            matched_cards = (
+                Card.query
+                .options(selectinload(Card.tags))
+                .filter(Card.user_id == current_user.id, Card.card_uuid.in_(matched_uuids))
+                .all()
+            )
+            cards_by_uuid = {c.card_uuid: c for c in matched_cards}
+
+        tags_by_name = (
+            {t.name: t for t in get_or_create_tags(current_user.id, sorted(all_tag_names))}
+            if all_tag_names else {}
+        )
+
+        # Process cards with UUID-aware logic without per-card autoflush queries.
+        new_cards_added = 0
+        cards_updated = 0
+        duplicates_skipped = 0
+        new_cards = []
+
+        with db.session.no_autoflush:
+            for front, back, card_uuid, card_tag_names in parsed_cards:
+                # Priority 1: Check for UUID match
+                if card_uuid and card_uuid in cards_by_uuid:
+                    existing_card = cards_by_uuid[card_uuid]
+                    front_counts[existing_card.front.strip().lower()] -= 1
                     existing_card.front = front
                     existing_card.back = back
+                    front_counts[front.lower()] += 1
                     if card_tag_names:
-                        existing_card.tags = get_or_create_tags(current_user.id, card_tag_names)
+                        existing_card.tags = [tags_by_name[name] for name in card_tag_names]
                     cards_updated += 1
                     continue
 
-            # Priority 2: Check for duplicate by front text
-            normalized_front = front.lower()
-            existing_card = (Card.query
-                           .filter_by(user_id=current_user.id)
-                           .filter(func.lower(func.trim(Card.front)) == normalized_front)
-                           .first())
+                # Priority 2: Check for duplicate by front text
+                normalized_front = front.lower()
+                if front_counts[normalized_front] > 0:
+                    duplicates_skipped += 1
+                else:
+                    assigned_uuid = card_uuid or str(uuid.uuid4())
 
-            if existing_card:
-                duplicates_skipped += 1
-            else:
-                if not card_uuid:
-                    card_uuid = str(uuid.uuid4())
+                    new_card = Card(
+                        front=front,
+                        back=back,
+                        user_id=current_user.id,
+                        card_uuid=assigned_uuid
+                    )
+                    if card_tag_names:
+                        new_card.tags = [tags_by_name[name] for name in card_tag_names]
+                    new_cards.append(new_card)
+                    cards_by_uuid[assigned_uuid] = new_card
+                    front_counts[normalized_front] += 1
+                    new_cards_added += 1
 
-                new_card = Card(
-                    front=front,
-                    back=back,
-                    user_id=current_user.id,
-                    card_uuid=card_uuid
-                )
-                if card_tag_names:
-                    new_card.tags = get_or_create_tags(current_user.id, card_tag_names)
-                db.session.add(new_card)
-                new_cards_added += 1
+        if new_cards:
+            db.session.add_all(new_cards)
 
         sweep_orphan_tags(current_user.id)
         db.session.commit()
@@ -419,7 +450,7 @@ def export_cards():
     tags_param = request.args.get('tags', '')
     tag_names = _parse_tags_input(tags_param)
 
-    query = Card.query.filter_by(user_id=current_user.id).options(joinedload(Card.tags))
+    query = Card.query.filter_by(user_id=current_user.id).options(selectinload(Card.tags))
     if tag_names:
         query = query.filter(Card.tags.any(Tag.name.in_(tag_names)))
 
@@ -477,26 +508,35 @@ def import_cards():
                     flash('No cards found in the import file', 'error')
                     return redirect(request.url)
 
-                import_tags = []
+                # Prefetch/create all referenced tags in a single batch.
+                parsed_import = []
+                all_import_tag_names = set()
                 if import_tag_name:
-                    import_tags = get_or_create_tags(current_user.id, [import_tag_name])
+                    all_import_tag_names.add(import_tag_name)
 
                 for c in cards:
+                    front = c['front']
+                    back = c['back']
                     card_tag_names = []
                     if 'tags' in c and isinstance(c['tags'], list):
                         card_tag_names = [str(t).strip().lower() for t in c['tags'] if str(t).strip()]
+                    combined = list(dict.fromkeys(([import_tag_name] if import_tag_name else []) + card_tag_names))
+                    all_import_tag_names.update(combined)
+                    parsed_import.append((front, back, combined))
 
-                    card = Card(front=c['front'], back=c['back'], user_id=current_user.id)
+                tags_by_name = (
+                    {t.name: t for t in get_or_create_tags(current_user.id, sorted(all_import_tag_names))}
+                    if all_import_tag_names else {}
+                )
 
-                    # Combine import tag with card-level tags
-                    all_tag_names = list(set(
-                        [t.name for t in import_tags] + card_tag_names
-                    ))
-                    if all_tag_names:
-                        card.tags = get_or_create_tags(current_user.id, all_tag_names)
+                new_cards = []
+                for front, back, combined in parsed_import:
+                    card = Card(front=front, back=back, user_id=current_user.id)
+                    if combined:
+                        card.tags = [tags_by_name[name] for name in combined]
+                    new_cards.append(card)
 
-                    db.session.add(card)
-
+                db.session.add_all(new_cards)
                 db.session.commit()
                 flash(f'Successfully imported {len(cards)} cards!', 'success')
                 return redirect(url_for('card.view_cards'))

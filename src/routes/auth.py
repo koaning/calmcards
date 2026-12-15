@@ -4,12 +4,13 @@ from urllib.parse import urlparse
 
 from flask import Blueprint, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required, login_user, logout_user
+from sqlalchemy import func, select
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from src.activity import build_activity_overview
 from src.api_keys import create_api_key
 from src.extensions import db, limiter
-from src.models import ApiKey, User
+from src.models import ApiKey, Card, PracticeSession, User
 
 auth_bp = Blueprint('auth', __name__)
 MIN_PASSWORD_LENGTH = 8
@@ -89,8 +90,16 @@ def logout():
 @login_required
 def profile():
     """User profile page."""
+    card_count = db.session.execute(
+        select(func.count(Card.id)).where(Card.user_id == current_user.id)
+    ).scalar_one()
+    session_count = db.session.execute(
+        select(func.count(PracticeSession.id)).where(PracticeSession.user_id == current_user.id)
+    ).scalar_one()
     return render_template(
         'profile.html',
+        card_count=card_count,
+        session_count=session_count,
         generated_api_key=session.pop('generated_api_key', None),
         generated_api_key_name=session.pop('generated_api_key_name', None),
         **build_activity_overview(current_user.id),

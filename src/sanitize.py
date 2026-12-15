@@ -1,7 +1,58 @@
 """Sanitization of user-supplied card content to prevent XSS."""
 
+import threading
+
 import bleach
 from bleach.css_sanitizer import CSSSanitizer
+
+_ALLOWED_TAGS = [
+    'p', 'br', 'strong', 'em', 'u', 's', 'code', 'pre', 'kbd',
+    'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+    'ul', 'ol', 'li',
+    'a', 'img',
+    'blockquote',
+    'table', 'thead', 'tbody', 'tr', 'th', 'td',
+    'span', 'div',
+    'fret-board', 'string-note',
+    # Widgets expanded at display time (src/content/markdown.py).
+    'terminal', 'geojson', 'highlight',
+]
+
+_ALLOWED_ATTRIBUTES = {
+    '*': ['class', 'style'],  # Global attributes for styling
+    'a': ['href', 'title', 'target', 'rel'],
+    'img': ['src', 'alt', 'title', 'width', 'height'],
+    'fret-board': ['chord', 'frets', 'strings'],
+    'string-note': ['barre', 'fret', 'string', 'finger', 'mute', 'open'],
+    'li': ['value'],
+    'terminal': ['title', 'theme'],
+    'geojson': ['bbox', 'height', 'zoom'],
+    'highlight': ['color'],
+}
+
+_CSS_SANITIZER = CSSSanitizer(
+    allowed_css_properties=[
+        'color', 'background-color', 'font-size', 'font-weight', 'font-style',
+        'text-align', 'text-decoration', 'margin', 'padding', 'border',
+        'width', 'height', 'display', 'float', 'clear',
+    ]
+)
+
+# Reuse a per-thread Cleaner (html5lib's parser instance is stateful per call).
+_thread_local = threading.local()
+
+
+def _get_cleaner():
+    cleaner = getattr(_thread_local, 'cleaner', None)
+    if cleaner is None:
+        cleaner = bleach.Cleaner(
+            tags=_ALLOWED_TAGS,
+            attributes=_ALLOWED_ATTRIBUTES,
+            css_sanitizer=_CSS_SANITIZER,
+            strip=True,  # Remove disallowed tags entirely rather than escaping them
+        )
+        _thread_local.cleaner = cleaner
+    return cleaner
 
 
 def sanitize_card_content(content):
@@ -20,49 +71,4 @@ def sanitize_card_content(content):
     if not content:
         return ""
 
-    # Define allowed tags and attributes for safe HTML/Markdown
-    # These are commonly used in markdown and are safe
-    allowed_tags = [
-        'p', 'br', 'strong', 'em', 'u', 's', 'code', 'pre', 'kbd',
-        'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-        'ul', 'ol', 'li',
-        'a', 'img',
-        'blockquote',
-        'table', 'thead', 'tbody', 'tr', 'th', 'td',
-        'span', 'div',
-        'fret-board', 'string-note',
-        # Widgets expanded at display time (src/content/markdown.py).
-        'terminal', 'geojson', 'highlight',
-    ]
-
-    # Define allowed attributes per tag
-    # Allow class and style on all tags for flexibility with styling
-    allowed_attributes = {
-        '*': ['class', 'style'],  # Global attributes for styling
-        'a': ['href', 'title', 'target', 'rel'],
-        'img': ['src', 'alt', 'title', 'width', 'height'],
-        'fret-board': ['chord', 'frets', 'strings'],
-        'string-note': ['barre', 'fret', 'string', 'finger', 'mute', 'open'],
-        'li': ['value'],
-        'terminal': ['title', 'theme'],
-        'geojson': ['bbox', 'height', 'zoom'],
-        'highlight': ['color'],
-    }
-
-    # Sanitize the content
-    # Use CSSSanitizer to allow safe CSS properties in style attributes
-    css_sanitizer = CSSSanitizer(
-        allowed_css_properties=[
-            'color', 'background-color', 'font-size', 'font-weight', 'font-style',
-            'text-align', 'text-decoration', 'margin', 'padding', 'border',
-            'width', 'height', 'display', 'float', 'clear',
-        ]
-    )
-
-    return bleach.clean(
-        content,
-        tags=allowed_tags,
-        attributes=allowed_attributes,
-        css_sanitizer=css_sanitizer,
-        strip=True  # Remove disallowed tags entirely rather than escaping them
-    )
+    return _get_cleaner().clean(content)
