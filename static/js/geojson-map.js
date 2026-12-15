@@ -214,6 +214,12 @@
       return;
     }
     el.setAttribute('data-geojson-ready', 'true');
+    // Cards flip on click. Clicks inside the map (the +/- buttons, a
+    // double-click zoom, the end of a drag) are for the map, so keep them
+    // from bubbling up to the card.
+    ['click', 'dblclick'].forEach(function (type) {
+      el.addEventListener(type, function (event) { event.stopPropagation(); });
+    });
     var name = theme();
 
     Promise.all([ensureMapLibre(), baseStyle(name)]).then(function (results) {
