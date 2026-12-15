@@ -13,10 +13,61 @@
     light: 'https://tiles.openfreemap.org/styles/positron',
     dark: 'https://tiles.openfreemap.org/styles/dark',
   };
+  var SCRIPT_URL = (document.currentScript && document.currentScript.src) || '';
   var ACCENT = '#e11d48';
   var SOURCE = 'card-geojson';
   var maps = [];
   var styleCache = {};
+  var maplibrePromise = null;
+
+  // Resolve vendored MapLibre URLs relative to this script's own URL so both
+  // Flask (`/static/js/geojson-map.js`) and static `site/` (including GitHub
+  // Pages subpaths and nested `/docs/<slug>/` pages) work without rewriting.
+  function vendorAssetUrl(relPath) {
+    if (SCRIPT_URL) {
+      try {
+        return new URL(relPath, SCRIPT_URL).href;
+      } catch (e) { /* fall through */ }
+    }
+    return '/static/' + relPath.replace(/^\.\.\//, '');
+  }
+
+  function ensureMapLibre() {
+    if (typeof window.maplibregl !== 'undefined') {
+      return Promise.resolve(window.maplibregl);
+    }
+    if (!maplibrePromise) {
+      maplibrePromise = new Promise(function (resolve, reject) {
+        if (!document.querySelector('link[data-maplibre-css]')) {
+          var link = document.createElement('link');
+          link.rel = 'stylesheet';
+          link.href = vendorAssetUrl('../vendor/maplibre/maplibre-gl.css');
+          link.setAttribute('data-maplibre-css', 'true');
+          document.head.appendChild(link);
+        }
+        var existing = document.querySelector('script[data-maplibre-js]');
+        if (existing) {
+          existing.addEventListener('load', function () { resolve(window.maplibregl); });
+          existing.addEventListener('error', function () { reject(new Error('Failed to load MapLibre GL')); });
+          return;
+        }
+        var script = document.createElement('script');
+        script.src = vendorAssetUrl('../vendor/maplibre/maplibre-gl.js');
+        script.async = true;
+        script.setAttribute('data-maplibre-js', 'true');
+        script.onload = function () {
+          if (typeof window.maplibregl !== 'undefined') resolve(window.maplibregl);
+          else reject(new Error('MapLibre GL did not register global'));
+        };
+        script.onerror = function () {
+          maplibrePromise = null;
+          reject(new Error('Failed to load MapLibre GL'));
+        };
+        document.head.appendChild(script);
+      });
+    }
+    return maplibrePromise;
+  }
 
   function theme() {
     return document.documentElement.classList.contains('dark') ? 'dark' : 'light';
@@ -165,7 +216,9 @@
     el.setAttribute('data-geojson-ready', 'true');
     var name = theme();
 
-    baseStyle(name).then(function (style) {
+    Promise.all([ensureMapLibre(), baseStyle(name)]).then(function (results) {
+      var maplibregl = results[0];
+      var style = results[1];
       if (!el.isConnected) return;
       var map = new maplibregl.Map({
         container: el,
@@ -218,14 +271,15 @@
   }
 
   window.renderGeojsonMaps = function (root) {
-    if (typeof maplibregl === 'undefined') return;
     // Free maps (and their WebGL contexts) whose card was re-rendered away.
     maps = maps.filter(function (entry) {
       if (entry.el.isConnected) return true;
       entry.map.remove();
       return false;
     });
-    (root || document).querySelectorAll('.geojson-map:not([data-geojson-ready])').forEach(initMap);
+    var targets = (root || document).querySelectorAll('.geojson-map:not([data-geojson-ready])');
+    if (targets.length === 0) return;
+    targets.forEach(initMap);
   };
 
   // Swap light/dark base maps with the site theme.

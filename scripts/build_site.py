@@ -116,10 +116,14 @@ def build(out_dir: Path = SITE_DIR) -> None:
 
     # 1. Copy static assets used by base.html, landing.html, and docs previews.
     static_dst = out_dir / "static"
-    for subdir in ("css", "js", "icons", "images"):
+    for subdir in ("css", "js", "icons", "images", "vendor"):
         src = STATIC_SRC / subdir
         if src.is_dir():
-            shutil.copytree(src, static_dst / subdir)
+            shutil.copytree(
+                src,
+                static_dst / subdir,
+                ignore=shutil.ignore_patterns("tailwind.input.css"),
+            )
 
     # 2. Copy /llms.txt and .nojekyll.
     shutil.copy2(LLMS_TXT_SRC, out_dir / "llms.txt")

@@ -1,0 +1,7 @@
+alpinejs: 3.17.6 (MIT)
+marked: 15.0.12 (MIT)
+dompurify: 3.0.8 (Apache-2.0 / MPL-2.0)
+katex: 0.16.9 (MIT)
+highlight.js: 11.9.0 (BSD-3-Clause)
+maplibre-gl: 5.24.1 (BSD-3-Clause)
+fonts: Inter (OFL-1.1), JetBrains Mono (OFL-1.1), Merriweather (OFL-1.1) [latin WOFF2]

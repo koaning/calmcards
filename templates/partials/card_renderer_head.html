@@ -1,0 +1,124 @@
+<!-- Card-rendering CSS & JS (loaded only on pages that render flashcards or docs) -->
+<link rel="stylesheet" href="{{ url_for('static', filename='css/chord.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/geojson.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/katex/katex.min.css') }}">
+<link id="highlight-theme-light" rel="stylesheet" href="{{ url_for('static', filename='vendor/highlight/github.min.css') }}">
+<link id="highlight-theme-dark" rel="stylesheet" href="{{ url_for('static', filename='vendor/highlight/atom-one-dark.min.css') }}" disabled>
+<script defer src="{{ url_for('static', filename='js/geojson-map.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/marked/marked.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/dompurify/purify.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/katex/katex.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/katex/auto-render.min.js') }}"></script>
+<script defer src="{{ url_for('static', filename='vendor/highlight/highlight.min.js') }}"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', () => {
+    if (typeof hljs !== 'undefined') {
+      hljs.configure({
+        languages: ['javascript', 'python', 'html', 'css', 'bash', 'json']
+      });
+    }
+
+    if (typeof marked !== 'undefined') {
+      marked.setOptions({
+        langPrefix: 'language-',
+        highlight: function(code, language) {
+          if (language && typeof hljs !== 'undefined' && hljs.getLanguage(language)) {
+            try {
+              return hljs.highlight(code, { language }).value;
+            } catch (err) {
+              console.error('Highlight.js error:', err);
+            }
+          }
+          return code;
+        }
+      });
+    }
+
+    function updateHighlightTheme(isDark) {
+      const light = document.getElementById('highlight-theme-light');
+      const dark = document.getElementById('highlight-theme-dark');
+      if (light) light.disabled = isDark;
+      if (dark) dark.disabled = !isDark;
+    }
+
+    updateHighlightTheme(document.documentElement.classList.contains('dark'));
+
+    const observer = new MutationObserver((mutations) => {
+      mutations.forEach((mutation) => {
+        if (mutation.attributeName === 'class') {
+          updateHighlightTheme(document.documentElement.classList.contains('dark'));
+        }
+      });
+    });
+
+    observer.observe(document.documentElement, { attributes: true });
+  });
+
+  window.renderCardContent = function(el, raw) {
+    if (!el) return;
+
+    // Preview contexts need server-side preprocessing for custom widgets.
+    const isPreview = el.closest('[data-card-preview="true"]') ||
+      el.closest('[x-ref="frontPreview"]') ||
+      el.closest('[x-ref="backPreview"]');
+
+    const renderContent = (content) => {
+      const rawHtml = marked.parse(content || '');
+      el.innerHTML = DOMPurify.sanitize(rawHtml, {
+        ADD_TAGS: ['kbd', 'fret-board', 'string-note'],
+        ADD_ATTR: ['chord', 'frets', 'strings', 'barre', 'fret', 'string', 'finger', 'mute', 'open', 'value']
+      });
+
+      if (typeof renderMathInElement !== 'undefined' && (el.textContent || '').includes('$')) {
+        try {
+          renderMathInElement(el, {
+            delimiters: [
+              {left: "$$", right: "$$", display: true},
+              {left: "$", right: "$", display: false}
+            ],
+            throwOnError: false
+          });
+        } catch (e) {
+          console.warn('KaTeX rendering failed:', e);
+        }
+      }
+
+      if (typeof hljs !== 'undefined') {
+        const codeBlocks = el.querySelectorAll('pre code');
+        if (codeBlocks.length > 0) {
+          codeBlocks.forEach(block => {
+            hljs.highlightElement(block);
+          });
+        }
+      }
+
+      if (window.renderGeojsonMaps) window.renderGeojsonMaps(el);
+    };
+
+    if (isPreview && raw) {
+      const seq = el._previewSeq = (el._previewSeq || 0) + 1;
+      fetch('/api/preprocess_markdown', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content,
+        },
+        body: JSON.stringify({ content: raw }),
+      })
+      .then(response => {
+        if (!response.ok) throw new Error(`preprocess failed: ${response.status}`);
+        return response.json();
+      })
+      .then(data => {
+        if (seq === el._previewSeq) renderContent(data.preprocessed || '');
+      })
+      .catch(error => {
+        if (seq !== el._previewSeq) return;
+        console.error('Error preprocessing markdown:', error);
+        renderContent(raw || '');
+      });
+    } else {
+      renderContent(raw || '');
+    }
+  };
+</script>

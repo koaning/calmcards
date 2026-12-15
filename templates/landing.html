@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 
 {% block title %}CalmCards{% endblock %}
+{% block card_assets %}{% include "partials/card_renderer_head.html" %}{% endblock %}
 
 {% block head %}
 <meta name="description" content="A personal spaced repetition flashcard app built with Flask, SQLite, and FSRS. One Linux server, one SQLite file, no external services.">

@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% from "partials/icons.html" import icon %}
 {% block title %}Add Card{% endblock %}
+{% block card_assets %}
+{% include "partials/card_renderer_head.html" %}
+<script defer src="{{ url_for('static', filename='js/image-drop.js') }}"></script>
+{% endblock %}
 {% block content %}
 <div class="p-8">
 <h2 class="text-2xl font-bold mb-4">Adding Card #{{ card_count + 1 }}</h2>
