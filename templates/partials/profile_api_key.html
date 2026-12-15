@@ -38,11 +38,8 @@
         <form
           action="{{ url_for('auth.revoke_profile_api_key', key_id=key.id) }}"
           method="post"
-          hx-post="{{ url_for('auth.revoke_profile_api_key', key_id=key.id) }}"
-          hx-target="#profile-api-key-panel"
-          hx-swap="outerHTML"
-          hx-confirm="Revoke “{{ key.name }}”? Devices using it will stop working."
-          hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+          data-api-key-form="true"
+          data-confirm="Revoke “{{ key.name }}”? Devices using it will stop working."
         >
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
           <button type="submit" class="text-sm text-red-700 dark:text-red-400 underline underline-offset-2 hover:text-red-900 dark:hover:text-red-300 transition-colors">Revoke</button>
@@ -57,10 +54,7 @@
     class="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center"
     action="{{ url_for('auth.create_profile_api_key') }}"
     method="post"
-    hx-post="{{ url_for('auth.create_profile_api_key') }}"
-    hx-target="#profile-api-key-panel"
-    hx-swap="outerHTML"
-    hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+    data-api-key-form="true"
   >
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
     <label for="api-key-name" class="sr-only">Key name</label>
@@ -82,3 +76,31 @@
     API keys grant access to your cards through <code class="bg-neutral-200/60 dark:bg-neutral-700 px-1 rounded font-mono text-xs">/api/v1</code>. Use one key per device so you can revoke it on its own.
   </p>
 </div>
+<script>
+  if (!window.__calmcardsApiKeyPanelBound) {
+    window.__calmcardsApiKeyPanelBound = true;
+    document.addEventListener('submit', async function (event) {
+      const form = event.target.closest('form[data-api-key-form="true"]');
+      if (!form) return;
+      event.preventDefault();
+      const msg = form.dataset.confirm;
+      if (msg && !window.confirm(msg)) return;
+      const panel = document.getElementById('profile-api-key-panel');
+      if (!panel) { form.submit(); return; }
+      const token = (form.querySelector('input[name="csrf_token"]') || {}).value
+        || (document.querySelector('meta[name="csrf-token"]') || {}).content
+        || '';
+      try {
+        const resp = await fetch(form.action, {
+          method: 'POST',
+          body: new FormData(form),
+          headers: { 'HX-Request': 'true', 'X-CSRFToken': token },
+        });
+        if (!resp.ok) { form.submit(); return; }
+        panel.outerHTML = await resp.text();
+      } catch (_err) {
+        form.submit();
+      }
+    });
+  }
+</script>

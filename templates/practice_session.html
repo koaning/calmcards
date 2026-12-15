@@ -1,5 +1,9 @@
 {% extends "base.html" %}
 {% block title %}Practice{% endblock %}
+{% block card_assets %}
+{% include "partials/card_renderer_head.html" %}
+<script defer src="{{ url_for('static', filename='js/image-drop.js') }}"></script>
+{% endblock %}
 
 {% block content %}
 <div class="container mx-auto max-w-3xl px-4 py-2"

@@ -11,7 +11,7 @@ PORT ?= 5000
 DEV_ENV = DATABASE_URL="sqlite:///$(CURDIR)/instance/dev.db" FLASK_SKIP_DOTENV=1 FLASK_DEBUG=1
 
 .PHONY: install serve-local reset-local test test-js test-e2e install-e2e lint \
-	build-site serve-site deploy love love-demo love-demo-pair
+	build-css build-site serve-site deploy love love-demo love-demo-pair
 
 install:
 	uv sync
@@ -45,6 +45,11 @@ install-e2e:
 
 lint:
 	uvx ruff check .
+
+# Recompile static/css/tailwind.css using the Tailwind standalone CLI (v3.4.x).
+TAILWIND_BIN ?= tailwindcss
+build-css:
+	$(TAILWIND_BIN) -c tailwind.config.js -i static/css/tailwind.input.css -o static/css/tailwind.css --minify
 
 # Static GitHub Pages landing page and docs, served on SITE_PORT.
 build-site:

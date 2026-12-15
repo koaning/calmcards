@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% from "partials/icons.html" import icon %}
 {% block title %}My Cards{% endblock %}
+{% block card_assets %}
+{% include "partials/card_renderer_head.html" %}
+<script defer src="{{ url_for('static', filename='js/image-drop.js') }}"></script>
+{% endblock %}
 {% block content %}
 {# After base.html's <style>, as in practice: see card-content.css. #}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/card-content.css') }}">
@@ -742,24 +746,30 @@ function cardDeck() {
         });
         const data = await resp.json();
         if (data.success) {
-          card.front_raw = this.editFront;
-          card.back_raw = this.editBack;
+          card.front_raw = data.front_raw ?? this.editFront;
+          card.back_raw = data.back_raw ?? this.editBack;
           card.tags = data.tags || [];
           this.mergeNewTags(data.tags);
-          const frontResp = await fetch('/api/preprocess_markdown', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
-            body: JSON.stringify({ content: this.editFront }),
-          });
-          const backResp = await fetch('/api/preprocess_markdown', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
-            body: JSON.stringify({ content: this.editBack }),
-          });
-          const frontData = await frontResp.json();
-          const backData = await backResp.json();
-          card.front = frontData.preprocessed;
-          card.back = backData.preprocessed;
+          if (data.front !== undefined && data.back !== undefined) {
+            card.front = data.front;
+            card.back = data.back;
+          } else {
+            const [frontResp, backResp] = await Promise.all([
+              fetch('/api/preprocess_markdown', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+                body: JSON.stringify({ content: this.editFront }),
+              }),
+              fetch('/api/preprocess_markdown', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+                body: JSON.stringify({ content: this.editBack }),
+              }),
+            ]);
+            const [frontData, backData] = await Promise.all([frontResp.json(), backResp.json()]);
+            card.front = frontData.preprocessed;
+            card.back = backData.preprocessed;
+          }
 
           this.saveStatus = 'Saved!';
           setTimeout(() => {

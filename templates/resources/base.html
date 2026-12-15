@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 
 {% block title %}{{ page_title or 'Docs' }} - CalmCards{% endblock %}
+{% block card_assets %}{% include "partials/card_renderer_head.html" %}{% endblock %}
 
 {% block head %}
 <script>
