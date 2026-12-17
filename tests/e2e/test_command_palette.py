@@ -6,6 +6,7 @@ from playwright.sync_api import Page, expect
 
 from src.extensions import db
 from src.models import Card, Tag
+from tests.e2e.conftest import _login
 
 
 @pytest.fixture
@@ -98,3 +99,43 @@ def test_ctrl_k_from_inside_an_input(practice_page: Page):
     page.get_by_label("Add tag").click()
     page.keyboard.press("Control+k")
     expect(_palette_input(page)).to_be_visible()
+
+
+MAC_CHROME_UA = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
+)
+
+
+@pytest.mark.parametrize(
+    ("ua_platform", "platform", "expected"),
+    [
+        # Chrome on Mac reports "macOS" (lowercase m) via userAgentData.
+        ("macOS", "MacIntel", "⌘K"),
+        ("Linux", "Linux x86_64", "Ctrl K"),
+    ],
+)
+def test_navbar_hint_matches_platform(
+    browser, base_url, default_deck, ua_platform, platform, expected
+):
+    context = browser.new_context(base_url=base_url)
+    page = context.new_page()
+    # Emulate before logging in: the session is tied to the user agent.
+    context.new_cdp_session(page).send(
+        "Emulation.setUserAgentOverride",
+        {
+            "userAgent": MAC_CHROME_UA,
+            "platform": platform,
+            "userAgentMetadata": {
+                "platform": ua_platform,
+                "platformVersion": "",
+                "architecture": "",
+                "model": "",
+                "mobile": False,
+            },
+        },
+    )
+    _login(page)
+    page.goto("/cards?view=table")
+    expect(page.get_by_test_id("command-palette-hint")).to_have_text(expected)
+    context.close()
