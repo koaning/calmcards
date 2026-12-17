@@ -175,8 +175,8 @@ def test_session_page_passes_choice_flag(app_context, logged_in_client, test_use
     on = logged_in_client.get(f'/practice/session?token={token}&choice=1').get_data(as_text=True)
     off = logged_in_client.get(f'/practice/session?token={token}').get_data(as_text=True)
 
-    assert "'forward', true)" in on
-    assert "'forward', false)" in off
+    assert "'forward', true, false)" in on
+    assert "'forward', false, false)" in off
 
 
 # ---------- Rating ----------

@@ -26,6 +26,9 @@
       cardCount: clamp(Number.isFinite(saved.cardCount) ? saved.cardCount : DEFAULT_COUNT),
       reverseCards: saved.reverseCards === true,
       multipleChoice: saved.multipleChoice === true,
+      // Text mode only exists when the server has a judge configured.
+      textModeAvailable: {{ 'true' if text_mode_available else 'false' }},
+      textMode: saved.textMode === true,
       // Multiple choice takes its wrong options from one tag, so it needs
       // exactly one tag selected (none means "all cards", which mixes decks).
       get choiceAvailable() {
@@ -72,6 +75,7 @@
         this.$watch('multipleChoice', () => this._save());
         this.$watch('cardCount', () => this._save());
         this.$watch('reverseCards', () => this._save());
+        this.$watch('textMode', () => this._save());
       },
       _save() {
         try {
@@ -80,6 +84,7 @@
             cardCount: this.cardCount,
             reverseCards: this.reverseCards,
             multipleChoice: this.multipleChoice,
+            textMode: this.textMode,
           }));
         } catch (e) {}
       },
@@ -114,6 +119,7 @@
     <input type="hidden" name="card_count" :value="cardCount">
     <input type="hidden" name="direction" :value="reverseCards ? 'mixed' : 'forward'">
     <input type="hidden" name="choice" value="1" :disabled="!(choiceAvailable && multipleChoice)">
+    <input type="hidden" name="text" value="1" disabled :disabled="!(textModeAvailable && textMode)">
 
     <button type="submit"
             {% if quick_start_count == 0 %}disabled aria-disabled="true"{% endif %}
@@ -148,6 +154,18 @@
                 : 'Pick exactly one tag to use multiple choice.'">Pick exactly one tag to use multiple choice.</span>
       </span>
     </label>
+
+    {% if text_mode_available %}
+    <label class="-mt-3 flex items-start gap-3 rounded-md border border-zinc-950/10 dark:border-white/10 px-3 py-2.5 cursor-pointer"
+           data-testid="text-mode-option">
+      <input type="checkbox" x-model="textMode"
+             class="mt-0.5 size-4 rounded border-zinc-400 text-green-600 focus:ring-green-500 dark:border-zinc-600 dark:bg-zinc-900">
+      <span class="min-w-0">
+        <span class="block text-sm font-medium text-zinc-800 dark:text-zinc-100">Type your answers</span>
+        <span class="block text-xs text-zinc-500 dark:text-zinc-400">A judge model checks what you type; you still pick the grade.</span>
+      </span>
+    </label>
+    {% endif %}
 
     <div>
       <label for="card_count_input" class="block text-[10px] font-semibold uppercase tracking-[0.18em] text-zinc-500 dark:text-zinc-400 mb-1.5">Number of cards</label>

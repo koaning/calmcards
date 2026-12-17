@@ -40,6 +40,17 @@ With **Include multiple choice** on (it needs exactly one tag selected), some ca
 
 A correct pick counts as **Hard** and a wrong one as **Again**: picking from a list is easier than recalling the answer, so it moves a card on less than a flashcard rated Good.
 
+### Text mode
+
+With **Type your answers** on (see [Text mode](/docs/text-mode)), each card asks you to type the answer.
+
+| Action | Keys |
+| ------ | ---- |
+| Check your answer (empty: just show it) | `Enter` |
+| Accept the suggested grade | `Enter` |
+| Pick another grade | `1`–`4` |
+| Leave the answer box | `Escape` |
+
 ## Tagging & search
 
 These shortcuts apply on the [cards page](/cards), where you tag and filter your library.

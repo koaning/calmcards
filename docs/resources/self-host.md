@@ -5,7 +5,7 @@ blurb: Run CalmCards on your own Linux server, behind HTTPS.
 
 # Self-hosting
 
-CalmCards is a personal, single-owner app: one Linux server, one SQLite file, no external services. This page is meant to be followable by you or by a coding agent you point at it.
+CalmCards is a personal, single-owner app: one Linux server, one SQLite file, no external services (unless you switch on the optional [text mode](/docs/text-mode)). This page is meant to be followable by you or by a coding agent you point at it.
 
 ## Try it first
 
@@ -80,6 +80,7 @@ sudo systemctl restart calmcards
 | `CALMCARDS_BIND` | `127.0.0.1:8080` | Where Gunicorn listens. Use `0.0.0.0:8080` only when the proxy runs on another machine. |
 | `PUBLIC_BASE_URL` | derived from requests | Origin used in device pairing links, e.g. `https://cards.example.com`. Only needed if the derived URL is wrong. |
 | `MEDIA_ROOT` | `instance/media` | Where uploaded card images are stored. |
+| `JUDGE_API_KEY` | unset | Optional. Turns on [text mode](/docs/text-mode): typed answers checked by the JEV judge model. See that page for `JUDGE_MODEL` and the other judge settings. |
 
 When the proxy lives outside the server (for example a hosting provider's HTTPS proxy that forwards to the VM's port 8080), set `CALMCARDS_BIND=0.0.0.0:8080`, keep `TRUSTED_PROXY_COUNT=1`, and make sure port 8080 is not reachable from the internet any other way.
 

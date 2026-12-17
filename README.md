@@ -20,7 +20,8 @@ make test
 ## Self-hosting
 
 CalmCards is a personal, single-owner app: one Linux server, one SQLite file,
-no external services. Everything below is meant to be followable by you or by
+no external services (the optional text mode below is the one exception, and
+it is off unless you configure it). Everything below is meant to be followable by you or by
 a coding agent you point at this repository.
 
 ### What you need
@@ -88,11 +89,37 @@ Settings live in `~/calmcards/.env` on the server; restart the service
 | `CALMCARDS_BIND` | `127.0.0.1:8080` | Where gunicorn listens. Use `0.0.0.0:8080` only when the proxy runs on another machine. |
 | `PUBLIC_BASE_URL` | derived from requests | Origin used in device pairing links, e.g. `https://cards.example.com`. Only needed if the derived URL is wrong. |
 | `MEDIA_ROOT` | `instance/media` | Where uploaded card images are stored. |
+| `JUDGE_API_KEY` | unset | Optional. Turns on text mode (see below). |
 
 When the proxy lives outside the server (for example a hosting provider's
 HTTPS proxy that forwards to the VM's port 8080), set
 `CALMCARDS_BIND=0.0.0.0:8080` and keep `TRUSTED_PROXY_COUNT=1`, and make
 sure port 8080 is not reachable from the internet any other way.
+
+## Text mode (optional)
+
+Instead of flipping a card and grading yourself, you can type the answer and let
+a judge model check it: tick **Type your answers** on the practice page. The
+judge is [JEV](https://arxiv.org/abs/2609.26550) from TypeSafe, a cheap,
+decision-only model (a verdict plus its probability, no rationale). You still
+pick the grade; the verdict only preselects one (Good for correct, Again for
+incorrect).
+
+This is the only feature that calls an external service, so it is off by
+default and the checkbox only appears once it is configured. Add to `.env`:
+
+```bash
+JUDGE_API_KEY=...            # your TypeSafe API key; text mode is hidden without it
+JUDGE_MODEL=jev-1.14.0       # optional; pin a version
+JUDGE_BASE_URL=https://api.typesafe.ai   # optional
+JUDGE_TIMEOUT=5              # optional, seconds
+```
+
+`JUDGE_PROVIDER=fake` swaps in an offline string-matching judge for local demos
+(no key needed). Every verdict, and the grade you gave afterwards, is appended
+to `instance/judge_log.jsonl` on the server (never sent anywhere), so you can
+measure how often you agree with the judge. See `docs/resources/text-mode.md`
+for the log format.
 
 ## Card images
 

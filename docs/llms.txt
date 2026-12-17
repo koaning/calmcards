@@ -161,4 +161,5 @@ curl -H "Authorization: Bearer $CALMCARDS_API_KEY" \
 - [API v1 reference](docs/api.md)
 - [Handheld client](docs/handheld.md)
 - [Self-hosting](docs/self-host.md)
+- [Text mode (typed answers)](docs/text-mode.md)
 - [Keyboard shortcuts](docs/shortcuts.md)

@@ -53,6 +53,11 @@ def app():
         flask_app.config['PRESERVE_CONTEXT_ON_EXCEPTION'] = False
         # Uploaded images go to a throwaway directory, never instance/media.
         flask_app.config['MEDIA_ROOT'] = tempfile.mkdtemp(prefix='calmcards-media-')
+        # Text mode stays off unless a test turns on a (fake) judge, whatever
+        # JUDGE_* the developer has in their environment; never log to instance/.
+        flask_app.config.update(JUDGE_PROVIDER='', JUDGE_API_KEY='', JUDGE_BASE_URL='',
+                                JUDGE_MODEL='', JUDGE_TIMEOUT='',
+                                JUDGE_LOG_PATH=str(Path(tempfile.mkdtemp(prefix='calmcards-judge-')) / 'judge_log.jsonl'))
 
         # Disable CSRF protection for tests
         flask_app.config['WTF_CSRF_METHODS'] = []  # Disable CSRF for all methods
