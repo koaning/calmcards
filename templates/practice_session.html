@@ -104,21 +104,47 @@
                 <p class="hint" x-show="card.picked != null && !card.options[card.picked].correct"><kbd>Space</kbd> to continue</p>
               </div>
             </template>
-            <!-- Text mode: type the answer; the judge model grades it -->
+            <!-- Text mode: type (or speak) the answer; the judge model grades it -->
             <template x-if="isText(card)">
               <div class="face-actions" x-show="card === currentCard" data-testid="text-actions">
                 <form class="text-answer" @submit.prevent="card === currentCard && submitTyped()">
                   <input type="text" x-model="card.typed"
+                         @input="card.spoken = false; card.sttModel = ''; card.voiceNotice = ''"
                          class="text-answer-input"
                          data-testid="text-answer-input"
                          aria-label="Your answer"
-                         placeholder="Type your answer&hellip;"
+                         :placeholder="recording ? 'Listening\u2026' : (voiceAvailable ? 'Type or speak your answer\u2026' : 'Type your answer\u2026')"
                          autocomplete="off" autocapitalize="off" spellcheck="false"
-                         :disabled="card.judging"
-                         x-effect="if (card === currentCard && !showBack && !editing) $nextTick(() => $el.focus())">
+                         :disabled="card.judging || card.transcribing"
+                         x-effect="if (card === currentCard && !showBack && !editing && shouldAutoFocusInput()) $nextTick(() => $el.focus())">
+                  <template x-if="voiceAvailable">
+                    <button type="button"
+                            class="voice-answer-btn"
+                            :class="recording ? 'voice-recording' : ''"
+                            data-testid="voice-answer-btn"
+                            :aria-label="recording ? 'Stop recording' : 'Speak your answer'"
+                            :aria-pressed="recording.toString()"
+                            :title="recording ? 'Stop recording' : 'Speak your answer'"
+                            :disabled="card.judging || card.transcribing"
+                            @click.stop="card === currentCard && toggleVoice()">
+                      <svg x-show="!recording" xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <path d="M7 4a3 3 0 016 0v6a3 3 0 11-6 0V4z" />
+                        <path d="M5.5 9.643a.75.75 0 00-1.5 0V10c0 3.06 2.29 5.585 5.25 5.954V17.5h-1.5a.75.75 0 000 1.5h4.5a.75.75 0 000-1.5h-1.5v-1.546A6.001 6.001 0 0016 10v-.357a.75.75 0 00-1.5 0V10a4.5 4.5 0 01-9 0v-.357z" />
+                      </svg>
+                      <svg x-show="recording" x-cloak xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <rect x="5" y="5" width="10" height="10" rx="2" />
+                      </svg>
+                    </button>
+                  </template>
                 </form>
-                <p class="hint text-hint" x-show="!card.judging"><kbd>Enter</kbd> to check &middot; leave it empty to just show the answer</p>
-                <p class="hint text-hint" x-show="card.judging" data-testid="text-judging">Checking&hellip;</p>
+                <p class="hint text-hint" x-show="recording" data-testid="voice-listening">Listening&hellip; tap stop to check</p>
+                <p class="hint text-hint" x-show="!recording && card.transcribing" data-testid="voice-transcribing">Transcribing&hellip;</p>
+                <p class="hint text-hint" x-show="!recording && !card.transcribing && card.judging" data-testid="text-judging">Checking&hellip;</p>
+                <p class="hint text-hint voice-notice" x-show="!recording && !card.transcribing && !card.judging && card.voiceNotice" data-testid="voice-notice" x-text="card.voiceNotice"></p>
+                <p class="hint text-hint" x-show="!recording && !card.transcribing && !card.judging && !card.voiceNotice">
+                  <span x-show="!voiceAvailable"><kbd>Enter</kbd> to check &middot; leave it empty to just show the answer</span>
+                  <span x-show="voiceAvailable">Tap the mic to speak, or <kbd>Enter</kbd> to check</span>
+                </p>
               </div>
             </template>
             <div class="face-actions" x-show="card === currentCard && !card.options && !isText(card)">
@@ -135,11 +161,11 @@
           <!-- Back (answer + grades) -->
           <div class="face face-answer" x-show="card === currentCard && showBack" x-cloak>
             <div class="face-label" x-text="card.reverse ? 'Front' : 'Back'"></div>
-            <!-- Text mode: what you typed and the judge's verdict, next to the real answer -->
+            <!-- Text mode: what you typed (or said) and the judge's verdict, next to the real answer -->
             <template x-if="isText(card) && card.answered">
               <div class="verdict" data-testid="judge-verdict" :data-verdict="verdictKey(card)">
                 <div class="verdict-typed">
-                  <span class="verdict-label">You typed</span>
+                  <span class="verdict-label" data-testid="verdict-label" x-text="card.spoken ? 'You said' : 'You typed'">You typed</span>
                   <span class="verdict-text" data-testid="typed-answer"
                         x-text="card.typed.trim() ? card.typed.trim() : '(nothing)'"></span>
                 </div>
@@ -261,6 +287,14 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
     showBack: false,
     isLoading: true,
     sessionComplete: false,
+
+    // Voice (STT) state
+    stt: null,
+    recording: false,
+    _voiceCancelled: false,
+    _activeRecorder: null,
+    _activeStream: null,
+    _activeRecognizer: null,
 
     // Edit-modal state
     editing: false,
@@ -384,7 +418,285 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
     },
 
     freshTextState() {
-      return { typed: '', judging: false, answered: false, judgement: null };
+      return {
+        typed: '',
+        judging: false,
+        transcribing: false,
+        answered: false,
+        judgement: null,
+        spoken: false,
+        sttModel: '',
+        voiceNotice: '',
+      };
+    },
+
+    get voiceAvailable() {
+      if (!this.practiceText || !this.stt) return false;
+      if (this.stt.mode === 'server') {
+        return Boolean(
+          typeof MediaRecorder !== 'undefined'
+          && navigator.mediaDevices
+          && typeof navigator.mediaDevices.getUserMedia === 'function'
+        );
+      }
+      if (this.stt.mode === 'browser') {
+        return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+      }
+      return false;
+    },
+
+    isTouchDevice() {
+      return Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    },
+
+    // On phones with voice enabled, keep the virtual keyboard closed until the
+    // learner explicitly taps the input box.
+    shouldAutoFocusInput() {
+      return !(this.voiceAvailable && this.isTouchDevice());
+    },
+
+    pickRecorderMimeType() {
+      if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+        return '';
+      }
+      const candidates = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/mp4;codecs=mp4a.40.2',
+        'audio/ogg;codecs=opus',
+      ];
+      return candidates.find((t) => MediaRecorder.isTypeSupported(t)) || '';
+    },
+
+    resolveBrowserLang(card) {
+      if (!this.stt) return 'en-US';
+      const cardTags = new Set((card?.tags || []).map((t) => String(t).toLowerCase()));
+      for (const entry of (this.stt.tags || [])) {
+        if (cardTags.has(entry.tag)) {
+          if (card?.reverse && entry.reverseLanguage) return entry.reverseLanguage;
+          return entry.language || this.stt.language || 'en-US';
+        }
+      }
+      if (card?.reverse && this.stt.reverseLanguage) return this.stt.reverseLanguage;
+      return this.stt.language || 'en-US';
+    },
+
+    stopActiveStream() {
+      if (this._activeStream) {
+        this._activeStream.getTracks().forEach((track) => track.stop());
+        this._activeStream = null;
+      }
+      if ('audioSession' in navigator) {
+        try { navigator.audioSession.type = 'auto'; } catch (_) {}
+      }
+    },
+
+    cancelVoice() {
+      if (!this.recording && !this._activeRecorder && !this._activeRecognizer && !this._activeStream) {
+        return;
+      }
+      this._voiceCancelled = true;
+      this.recording = false;
+      if (this._activeRecorder) {
+        const rec = this._activeRecorder;
+        this._activeRecorder = null;
+        try {
+          if (rec.state !== 'inactive') rec.stop();
+        } catch (_) {}
+      }
+      if (this._activeRecognizer) {
+        const rec = this._activeRecognizer;
+        this._activeRecognizer = null;
+        try { rec.abort(); } catch (_) {}
+      }
+      this.stopActiveStream();
+    },
+
+    async toggleVoice() {
+      const card = this.currentCard;
+      if (!card || !this.isText(card) || !this.voiceAvailable || card.judging || card.transcribing || card.answered) {
+        return;
+      }
+      if (this.recording) {
+        this.stopVoice();
+      } else {
+        await this.startVoice(card);
+      }
+    },
+
+    stopVoice() {
+      this._voiceCancelled = false;
+      if (this._activeRecorder && this._activeRecorder.state !== 'inactive') {
+        try { this._activeRecorder.stop(); } catch (_) { this.cancelVoice(); }
+      } else if (this._activeRecognizer) {
+        try { this._activeRecognizer.stop(); } catch (_) { this.cancelVoice(); }
+      } else {
+        this.recording = false;
+      }
+    },
+
+    async startVoice(card) {
+      this.cancelVoice();
+      this._voiceCancelled = false;
+      card.voiceNotice = '';
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      if (this.stt.mode === 'browser') {
+        this.startBrowserVoice(card);
+      } else if (this.stt.mode === 'server') {
+        await this.startServerVoice(card);
+      }
+    },
+
+    async startServerVoice(card) {
+      if ('audioSession' in navigator) {
+        try { navigator.audioSession.type = 'play-and-record'; } catch (_) {}
+      }
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (_) {
+        this.stopActiveStream();
+        card.voiceNotice = 'Microphone access was blocked; allow it or type your answer.';
+        return;
+      }
+      if (this.currentCard !== card || this.showBack || card.answered) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      this._activeStream = stream;
+      const mimeType = this.pickRecorderMimeType();
+      let recorder;
+      try {
+        recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      } catch (_) {
+        this.stopActiveStream();
+        card.voiceNotice = 'Audio recording is not supported in this browser.';
+        return;
+      }
+      const chunks = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+      recorder.onerror = () => {
+        this.recording = false;
+        this._activeRecorder = null;
+        this.stopActiveStream();
+        card.voiceNotice = 'Recording failed; try again or type your answer.';
+      };
+      recorder.onstop = async () => {
+        this.recording = false;
+        this._activeRecorder = null;
+        this.stopActiveStream();
+        if (this._voiceCancelled || this.currentCard !== card || card.answered) return;
+        const actualMime = recorder.mimeType || mimeType || 'audio/webm';
+        const blob = new Blob(chunks, { type: actualMime });
+        if (!blob.size) {
+          card.voiceNotice = "Didn't catch anything \u2014 tap the mic to try again, or type.";
+          return;
+        }
+        await this.transcribeBlob(card, blob, actualMime);
+      };
+      this._activeRecorder = recorder;
+      this.recording = true;
+      recorder.start();
+    },
+
+    async transcribeBlob(card, blob, mimeType) {
+      card.transcribing = true;
+      card.voiceNotice = '';
+      const ext = mimeType.includes('mp4') ? 'm4a' : (mimeType.includes('ogg') ? 'ogg' : 'webm');
+      const formData = new FormData();
+      formData.append('audio', blob, `answer.${ext}`);
+      formData.append('card_state_id', String(card.stateId));
+      formData.append('reverse', card.reverse ? '1' : '0');
+
+      try {
+        const resp = await fetch(`/api/session/transcribe?token=${this.sessionToken}`, {
+          method: 'POST',
+          headers: { 'X-CSRFToken': this.csrfToken },
+          body: formData,
+        });
+        const data = await resp.json().catch(() => ({}));
+        card.transcribing = false;
+        if (this.currentCard !== card || card.answered) return;
+        if (!resp.ok) {
+          card.voiceNotice = data.error || 'Could not transcribe recording; try again or type.';
+          return;
+        }
+        const text = (data.text || '').trim();
+        if (!text) {
+          card.voiceNotice = "Didn't catch anything \u2014 tap the mic to try again, or type.";
+          return;
+        }
+        card.typed = text;
+        card.spoken = true;
+        card.sttModel = data.model || '';
+        await this.submitTyped();
+      } catch (_) {
+        card.transcribing = false;
+        if (this.currentCard === card && !card.answered) {
+          card.voiceNotice = 'Could not reach the server to transcribe; try again or type.';
+        }
+      }
+    },
+
+    startBrowserVoice(card) {
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) return;
+      const rec = new SpeechRec();
+      const lang = this.resolveBrowserLang(card);
+      rec.lang = lang;
+      rec.continuous = false;
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+
+      let transcript = '';
+      rec.onresult = (event) => {
+        let combined = '';
+        for (let i = 0; i < event.results.length; i++) {
+          combined += event.results[i][0].transcript;
+        }
+        transcript = combined;
+        if (this.currentCard === card && !card.answered) {
+          card.typed = combined;
+        }
+      };
+      rec.onerror = (event) => {
+        const err = event && event.error;
+        if (err === 'aborted') return;
+        if (err === 'not-allowed' || err === 'service-not-allowed') {
+          card.voiceNotice = 'Speech recognition access was blocked; allow it or type your answer.';
+        } else if (err === 'no-speech') {
+          card.voiceNotice = "Didn't catch anything \u2014 tap the mic to try again, or type.";
+        } else {
+          card.voiceNotice = 'Speech recognition failed; try again or type your answer.';
+        }
+      };
+      rec.onend = () => {
+        this.recording = false;
+        this._activeRecognizer = null;
+        if (this._voiceCancelled || this.currentCard !== card || card.answered) return;
+        const clean = transcript.trim();
+        if (clean) {
+          card.typed = clean;
+          card.spoken = true;
+          card.sttModel = `browser:${lang}`;
+          this.submitTyped();
+        } else if (!card.voiceNotice) {
+          card.voiceNotice = "Didn't catch anything \u2014 tap the mic to try again, or type.";
+        }
+      };
+
+      this._activeRecognizer = rec;
+      this.recording = true;
+      try {
+        rec.start();
+      } catch (_) {
+        this.recording = false;
+        this._activeRecognizer = null;
+        card.voiceNotice = 'Could not start speech recognition; try again or type.';
+      }
     },
 
     focusAnswer() {
@@ -396,7 +708,8 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
     // An empty answer skips the judge: it just reveals, with Again preselected.
     async submitTyped() {
       const card = this.currentCard;
-      if (!card || !this.isText(card) || card.judging || card.answered) return;
+      if (!card || !this.isText(card) || card.judging || card.transcribing || card.answered) return;
+      if (this.recording) this.cancelVoice();
       // Leave the answer box: it is about to be hidden, and keys typed there
       // never reach the shortcuts.
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
@@ -407,15 +720,20 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
         return;
       }
       card.judging = true;
+      const params = {
+        card_state_id: card.stateId,
+        answer: card.typed,
+        reverse: card.reverse ? '1' : '0',
+      };
+      if (card.spoken) {
+        params.input_source = 'voice';
+        if (card.sttModel) params.stt_model = card.sttModel;
+      }
       try {
         const resp = await fetch(`/api/session/judge?token=${this.sessionToken}`, {
           method: 'POST',
           headers: { 'X-CSRFToken': this.csrfToken },
-          body: new URLSearchParams({
-            card_state_id: card.stateId,
-            answer: card.typed,
-            reverse: card.reverse ? '1' : '0',
-          }),
+          body: new URLSearchParams(params),
         });
         const data = await resp.json().catch(() => ({}));
         card.judgement = resp.ok
@@ -493,14 +811,17 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
     },
 
     goBack() {
+      this.cancelVoice();
       window.location.href = this.backUrl();
     },
 
     // Initialize: load all cards from backend
     async init() {
       try {
-        const choiceParam = this.practiceChoice ? '&choice=1' : '';  // text mode needs nothing extra
-        const response = await fetch(`/api/session/cards?token=${this.sessionToken}${choiceParam}`);
+        const choiceParam = this.practiceChoice ? '&choice=1' : '';
+        const textParam = this.practiceText ? '&text=1' : '';
+        const dirParam = this.practiceDirection !== 'forward' ? `&direction=${encodeURIComponent(this.practiceDirection)}` : '';
+        const response = await fetch(`/api/session/cards?token=${this.sessionToken}${choiceParam}${textParam}${dirParam}`);
         if (!response.ok) {
           throw new Error('Failed to load session');
         }
@@ -509,6 +830,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
         this.deckName = data.session.deckName;
         this.totalCards = data.session.totalCards;
         this.cardsCompleted = data.session.cardsCompleted;
+        this.stt = data.stt || null;
         this.queue = this.orientCards(data.cards);
 
         if (this.queue.length === 0) {
@@ -553,6 +875,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
     submitRating(rating) {
       const card = this.currentCard;
       if (!card || card.exiting) return;
+      this.cancelVoice();
       this.showBack = false;
       const mode = card.options ? 'choice' : (this.isText(card) && card.answered ? 'text' : null);
       // Text mode: send the judgement id along so the log links the verdict to
@@ -782,6 +1105,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
     startEdit() {
       const card = this.currentCard;
       if (!card) return;
+      this.cancelVoice();
       this.editFront = card.front_raw ?? card.front ?? '';
       this.editBack = card.back_raw ?? card.back ?? '';
       this.editTags = (card.tags || []).join(', ');
@@ -856,11 +1180,15 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
         return;
       }
 
-      // Escape to quit practice and go back to cards
+      // Escape cancels an active voice recording first; otherwise it quits practice.
       if (key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        this.goBack();
+        if (this.recording) {
+          this.cancelVoice();
+        } else {
+          this.goBack();
+        }
         return;
       }
 
@@ -1131,7 +1459,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
   @media (max-width: 639px) { .choice-key { display: none; } }
 
   /* ---- Text mode ---- */
-  .text-answer { display: flex; gap: .5rem; width: 100%; }
+  .text-answer { display: flex; align-items: stretch; gap: .5rem; width: 100%; }
   .text-answer-input {
     flex: 1 1 auto; min-width: 0;
     padding: .6rem .8rem; font-size: 1rem;
@@ -1140,6 +1468,29 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
   }
   .text-answer-input:focus { outline: none; border-color: rgb(115 115 115); box-shadow: 0 0 0 3px rgba(115, 115, 115, .15); }
   .dark .text-answer-input { color: rgb(229 229 229); background: rgb(38 38 38); border-color: rgb(64 64 64); }
+  .voice-answer-btn {
+    flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center;
+    min-width: 2.75rem; min-height: 2.75rem; padding: 0 .75rem;
+    color: rgb(64 64 64); background: rgb(245 245 245);
+    border: 1px solid rgb(212 212 212); border-radius: .5rem;
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+  }
+  .voice-answer-btn:not(:disabled):hover { background: rgb(229 229 229); border-color: rgb(163 163 163); }
+  .voice-answer-btn:disabled { opacity: .5; cursor: not-allowed; }
+  .dark .voice-answer-btn { color: rgb(229 229 229); background: rgb(38 38 38); border-color: rgb(64 64 64); }
+  .dark .voice-answer-btn:not(:disabled):hover { background: rgb(52 52 52); border-color: rgb(115 115 115); }
+  .voice-answer-btn.voice-recording {
+    color: #fff; background: rgb(220 38 38); border-color: rgb(220 38 38);
+    animation: voice-pulse 1.4s ease-in-out infinite;
+  }
+  .voice-answer-btn.voice-recording:not(:disabled):hover { background: rgb(185 28 28); border-color: rgb(185 28 28); }
+  .dark .voice-answer-btn.voice-recording { color: #fff; background: rgb(220 38 38); border-color: rgb(239 68 68); }
+  @keyframes voice-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, .35); }
+    50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); }
+  }
+  .voice-notice { color: rgb(180 83 9); }
+  .dark .voice-notice { color: rgb(251 191 36); }
   .verdict {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem;
     margin-bottom: .9rem; padding: .6rem .8rem; border-radius: .5rem;
@@ -1177,7 +1528,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
 
   @media (prefers-reduced-motion: reduce) {
     .deck-card, .deck-card[data-exiting] { transition-duration: .01ms !important; }
-    .face-answer { animation: none; }
+    .face-answer, .voice-answer-btn.voice-recording { animation: none; }
   }
 
 </style>

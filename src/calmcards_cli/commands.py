@@ -21,6 +21,12 @@ db_cli = typer.Typer(
     rich_markup_mode=None,
 )
 cli.add_typer(db_cli, name="db")
+stt_cli = typer.Typer(
+    help="Manage speech-to-text models and configuration.",
+    no_args_is_help=True,
+    rich_markup_mode=None,
+)
+cli.add_typer(stt_cli, name="stt")
 
 
 def parse_tags(tags_string):
@@ -220,6 +226,65 @@ def export(
         print(f"{table}.jsonl: {count} {'row' if count == 1 else 'rows'}")
     print(f"Exported {len(counts)} tables to {out_dir}.")
     print(f"Card images are files, not rows: copy {media_root} as well.")
+
+
+@stt_cli.command("status")
+def stt_status():
+    """Show the configured speech-to-text provider and local model status."""
+    from src.settings import SettingsError, effective_stt_settings  # noqa: PLC0415
+    from src.stt import stt_model_statuses  # noqa: PLC0415
+
+    with local.local_app_context() as app:
+        try:
+            settings = effective_stt_settings(app.config)
+        except SettingsError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+
+    provider = settings.provider or "disabled"
+    print(f"Provider: {provider}")
+    print(f"Default language: {settings.language}")
+    if settings.tags:
+        print(f"Tag overrides: {', '.join(settings.tags)}")
+    if settings.provider != "onnx":
+        return
+
+    statuses = stt_model_statuses(settings)
+    missing = False
+    for item in statuses:
+        variant = f" ({item.quantization})" if item.quantization else ""
+        state = "ready" if item.ready else "missing"
+        if not item.ready:
+            missing = True
+        print(f"Model: {item.model}{variant} [{state}] -> {item.path}")
+    if missing:
+        print("Run 'uv run calmcards stt pull' to download missing models.")
+
+
+@stt_cli.command("pull")
+def stt_pull():
+    """Download configured local ONNX speech-to-text models into instance/models."""
+    from src.settings import SettingsError, effective_stt_settings  # noqa: PLC0415
+    from src.stt import STTError, pull_stt_models  # noqa: PLC0415
+
+    with local.local_app_context() as app:
+        try:
+            settings = effective_stt_settings(app.config)
+        except SettingsError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+
+    if settings.provider != "onnx":
+        current = settings.provider or "disabled"
+        print(f"STT provider is '{current}'; set provider = \"onnx\" under [stt] in instance/config.toml first.")
+        raise typer.Exit(code=1)
+
+    try:
+        pulled = pull_stt_models(settings)
+    except STTError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+    for item in pulled:
+        variant = f" ({item.quantization})" if item.quantization else ""
+        print(f"Ready: {item.model}{variant} -> {item.path}")
 
 
 @cli.callback()

@@ -23,6 +23,8 @@ dependencies = [
     "textual",
     "typer>=0.25.1",
     "pillow>=13.0.0",
+    "onnx-asr[cpu,hub]>=0.13.0",
+    "av>=19.1.0",
 ]
 
 [project.scripts]

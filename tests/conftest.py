@@ -57,7 +57,10 @@ def app():
         # JUDGE_* the developer has in their environment; never log to instance/.
         flask_app.config.update(JUDGE_PROVIDER='', JUDGE_API_KEY='', JUDGE_BASE_URL='',
                                 JUDGE_MODEL='', JUDGE_TIMEOUT='',
-                                JUDGE_LOG_PATH=str(Path(tempfile.mkdtemp(prefix='calmcards-judge-')) / 'judge_log.jsonl'))
+                                JUDGE_LOG_PATH=str(Path(tempfile.mkdtemp(prefix='calmcards-judge-')) / 'judge_log.jsonl'),
+                                CALMCARDS_CONFIG='', CALMCARDS_CONFIG_EXPLICIT=False,
+                                STT_PROVIDER='', STT_MODEL='', STT_QUANTIZATION=None,
+                                STT_LANGUAGE='', STT_REVERSE_LANGUAGE='', STT_MODELS_DIR='', STT_TAGS=None)
 
         # Disable CSRF protection for tests
         flask_app.config['WTF_CSRF_METHODS'] = []  # Disable CSRF for all methods

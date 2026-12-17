@@ -30,10 +30,13 @@ Use `uv` for all script related operations. Be aware that installation should be
 
 ## External services
 
-The only one is the optional text-mode judge (`src/judge.py`, configured by
-`JUDGE_*` env vars, documented in `docs/resources/text-mode.md`). Tests must
-never call it: use `JUDGE_PROVIDER=fake` (the e2e server does) or stub the HTTP
-session / monkeypatch `get_judge`.
+The only hosted one is the optional text-mode judge (`src/judge.py`, configured
+by `JUDGE_*` env vars or `[judge]` in `instance/config.toml`, documented in
+`docs/resources/text-mode.md`). Speech-to-text (`src/stt.py`, configured by
+`[stt]` in `instance/config.toml` or `STT_*` env vars) downloads ONNX models via
+`calmcards stt pull`. Tests must never call external services or download ONNX
+models from Hugging Face: use `JUDGE_PROVIDER=fake` / `STT_PROVIDER=fake` or
+stub the HTTP session / monkeypatch `get_judge` and `get_transcriber`.
 
 ## Schema Changes
 

@@ -162,7 +162,9 @@
              class="mt-0.5 size-4 rounded border-zinc-400 text-green-600 focus:ring-green-500 dark:border-zinc-600 dark:bg-zinc-900">
       <span class="min-w-0">
         <span class="block text-sm font-medium text-zinc-800 dark:text-zinc-100">Type your answers</span>
-        <span class="block text-xs text-zinc-500 dark:text-zinc-400">A judge model checks what you type and grades the card for you.</span>
+        <span class="block text-xs text-zinc-500 dark:text-zinc-400">
+          {% if stt_mode_available %}Type or speak your answers; a judge model checks them and grades the card for you.{% else %}A judge model checks what you type and grades the card for you.{% endif %}
+        </span>
       </span>
     </label>
     {% endif %}

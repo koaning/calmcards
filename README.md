@@ -89,6 +89,7 @@ Settings live in `~/calmcards/.env` on the server; restart the service
 | `CALMCARDS_BIND` | `127.0.0.1:8080` | Where gunicorn listens. Use `0.0.0.0:8080` only when the proxy runs on another machine. |
 | `PUBLIC_BASE_URL` | derived from requests | Origin used in device pairing links, e.g. `https://cards.example.com`. Only needed if the derived URL is wrong. |
 | `MEDIA_ROOT` | `instance/media` | Where uploaded card images are stored. |
+| `CALMCARDS_CONFIG` | `instance/config.toml` | Optional TOML file for structured `[judge]` and `[stt]` (voice answers) settings. |
 | `JUDGE_API_KEY` | unset | Optional. Turns on text mode (see below). |
 
 When the proxy lives outside the server (for example a hosting provider's
@@ -117,10 +118,14 @@ JUDGE_TIMEOUT=5              # optional, seconds
 ```
 
 `JUDGE_PROVIDER=fake` swaps in an offline string-matching judge for local demos
-(no key needed). Every verdict, and the grade you gave afterwards, is appended
-to `instance/judge_log.jsonl` on the server (never sent anywhere), so you can
-measure how often you agree with the judge. See `docs/resources/text-mode.md`
-for the log format.
+(no key needed). To speak answers on mobile or desktop as well, configure
+`[stt]` in `instance/config.toml` (`provider = "onnx"` with
+`uv run calmcards stt pull` for local CPU transcription, or
+`provider = "browser"` for Web Speech, plus optional `[stt.tags.<tag>]`
+per-tag model/language overrides). Every verdict, and the grade you gave
+afterwards, is appended to `instance/judge_log.jsonl` on the server (never sent
+anywhere), so you can measure how often you agree with the judge. See
+`docs/resources/text-mode.md` for configuration and the log format.
 
 ## Card images
 

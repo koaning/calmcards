@@ -10,6 +10,7 @@ DEFAULT_SQLITE_PATH = Path(__file__).resolve().parent.parent / "instance" / "dev
 # Uploaded card images live next to the SQLite database on the VM's persistent
 # disk. Override with MEDIA_ROOT (absolute path) to put them elsewhere.
 DEFAULT_MEDIA_ROOT = Path(__file__).resolve().parent.parent / "instance" / "media"
+DEFAULT_CONFIG_TOML_PATH = Path(__file__).resolve().parent.parent / "instance" / "config.toml"
 
 
 def _sqlite_uri_from_path(path):
@@ -104,8 +105,18 @@ class Config:
     MEDIA_ROOT = os.environ.get('MEDIA_ROOT', '').strip() or str(DEFAULT_MEDIA_ROOT)
     MEDIA_MAX_BYTES = 5 * 1024 * 1024
 
+    # Structured TOML configuration (default: instance/config.toml). In tests,
+    # ignore any local instance/config.toml unless CALMCARDS_CONFIG is set.
+    CALMCARDS_CONFIG_EXPLICIT = bool(os.environ.get('CALMCARDS_CONFIG', '').strip())
+    CALMCARDS_CONFIG = (
+        os.environ.get('CALMCARDS_CONFIG', '').strip()
+        if (os.environ.get('TESTING') == '1' or os.environ.get('CALMCARDS_CONFIG', '').strip())
+        else str(DEFAULT_CONFIG_TOML_PATH)
+    )
+
     # Optional text mode: typed answers graded by a judge model (src/judge.py).
-    # Unset JUDGE_API_KEY (and no JUDGE_PROVIDER=fake) keeps it switched off.
+    # Unset JUDGE_API_KEY (and no JUDGE_PROVIDER=fake or [judge] in config.toml)
+    # keeps it switched off.
     JUDGE_PROVIDER = os.environ.get('JUDGE_PROVIDER', '').strip()
     JUDGE_API_KEY = os.environ.get('JUDGE_API_KEY', '').strip()
     JUDGE_BASE_URL = os.environ.get('JUDGE_BASE_URL', '').strip()
@@ -113,6 +124,17 @@ class Config:
     JUDGE_TIMEOUT = os.environ.get('JUDGE_TIMEOUT', '').strip()
     # Append-only JSONL log of every judgement; defaults to instance/judge_log.jsonl.
     JUDGE_LOG_PATH = os.environ.get('JUDGE_LOG_PATH', '').strip()
+
+    # Optional speech-to-text for speaking answers in text mode (src/stt.py).
+    # Configured via [stt] in instance/config.toml or STT_* env overrides.
+    STT_PROVIDER = os.environ.get('STT_PROVIDER', '').strip()
+    STT_MODEL = os.environ.get('STT_MODEL', '').strip()
+    STT_QUANTIZATION = os.environ.get('STT_QUANTIZATION', '').strip() or None
+    STT_LANGUAGE = os.environ.get('STT_LANGUAGE', '').strip()
+    STT_REVERSE_LANGUAGE = os.environ.get('STT_REVERSE_LANGUAGE', '').strip()
+    STT_MODELS_DIR = os.environ.get('STT_MODELS_DIR', '').strip()
+    STT_MAX_BYTES = 2 * 1024 * 1024
+    STT_MAX_DURATION_SECONDS = 30.0
 
     PREFERRED_URL_SCHEME = os.environ.get('PREFERRED_URL_SCHEME', 'http')
 

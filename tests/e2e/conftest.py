@@ -82,6 +82,9 @@ def _e2e_env() -> Generator[tuple[Flask, str, str], None, None]:
             JUDGE_PROVIDER="fake",
             JUDGE_API_KEY="",
             JUDGE_LOG_PATH=str(Path(tempfile.mkdtemp(prefix="calmcards-e2e-judge-")) / "judge_log.jsonl"),
+            CALMCARDS_CONFIG="",
+            CALMCARDS_CONFIG_EXPLICIT=False,
+            STT_PROVIDER="",
         )
 
         with app.app_context():

@@ -30,6 +30,8 @@ from dataclasses import dataclass
 import requests
 from flask import current_app
 
+from src.settings import effective_judge_settings
+
 DEFAULT_BASE_URL = 'https://api.typesafe.ai'
 DEFAULT_MODEL = 'jev-1.14.0'
 DEFAULT_TIMEOUT = 5.0
@@ -188,31 +190,29 @@ class FakeJudge(Judge):
 
 # ---------- Configuration ----------
 
-def _make_jev(config):
-    api_key = (config.get('JUDGE_API_KEY') or '').strip()
-    if not api_key:
+def _make_jev(settings):
+    if not settings.api_key:
         return None
     return JevJudge(
-        api_key=api_key,
-        base_url=config.get('JUDGE_BASE_URL') or DEFAULT_BASE_URL,
-        model=config.get('JUDGE_MODEL') or DEFAULT_MODEL,
-        timeout=float(config.get('JUDGE_TIMEOUT') or DEFAULT_TIMEOUT),
+        api_key=settings.api_key,
+        base_url=settings.base_url or DEFAULT_BASE_URL,
+        model=settings.model or DEFAULT_MODEL,
+        timeout=settings.timeout if settings.timeout is not None else DEFAULT_TIMEOUT,
     )
 
 
 _PROVIDERS = {
     'jev': _make_jev,
-    'fake': lambda _config: FakeJudge(),
+    'fake': lambda _settings: FakeJudge(),
 }
 
 
 def judge_from_config(config):
     """The configured judge, or ``None`` when text mode isn't set up."""
-    provider = (config.get('JUDGE_PROVIDER') or '').strip().lower()
-    if not provider:
-        provider = 'jev' if (config.get('JUDGE_API_KEY') or '').strip() else ''
+    settings = effective_judge_settings(config)
+    provider = settings.provider or ('jev' if settings.api_key else '')
     factory = _PROVIDERS.get(provider)
-    return factory(config) if factory else None
+    return factory(settings) if factory else None
 
 
 def get_judge():

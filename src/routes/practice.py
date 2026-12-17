@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from flask import (
     Blueprint,
     abort,
+    current_app,
     flash,
     jsonify,
     make_response,
@@ -24,12 +25,20 @@ from sqlalchemy.orm import joinedload
 
 from src import judge_log
 from src.content.markdown import preprocess_markdown
-from src.extensions import db
+from src.extensions import db, limiter
 from src.judge import JudgeError, get_judge, judge_available, suggested_rating
 from src.models import Card, PracticeSession, ReviewMode, SessionCardState, Tag, card_tags
 from src.scheduling.choices import CORRECT_RATING, WRONG_RATING, build_options, single_tag
 from src.scheduling.review import apply_rating
 from src.scheduling.scheduler import calculate_session_stats
+from src.stt import (
+    DEFAULT_MAX_AUDIO_BYTES,
+    STTError,
+    client_stt_config,
+    get_transcriber,
+    stt_available,
+    warm_stt_in_background,
+)
 
 practice_bp = Blueprint('practice', __name__)
 
@@ -160,6 +169,7 @@ def practice_home():
         min_card_count=MIN_CARD_COUNT,
         max_card_count=MAX_CARD_COUNT,
         text_mode_available=judge_available(),
+        stt_mode_available=stt_available(),
     )
 
 
@@ -593,6 +603,11 @@ def judge_answer():
         'typed_answer': answer,
         'model': judge.model_name,
     }
+    if request.form.get('input_source') == 'voice':
+        record['input_source'] = 'voice'
+        stt_model = (request.form.get('stt_model') or '').strip()
+        if stt_model:
+            record['stt_model'] = stt_model[:120]
     started = time.perf_counter()
     try:
         result = judge.judge(question=question, reference=reference, answer=answer)
@@ -618,6 +633,54 @@ def judge_answer():
         'confidence': result.confidence,
         'model': record['model'],
         'suggested_rating': record['suggested_rating'],
+    })
+
+
+@practice_bp.route('/api/session/transcribe', methods=['POST'])
+@login_required
+@limiter.limit('60 per minute')
+def transcribe_answer():
+    """Text mode: transcribe a short recorded voice answer for the active card."""
+    transcriber = get_transcriber()
+    if transcriber is None:
+        return jsonify({'error': 'Voice input is not configured'}), 404
+
+    token = request.args.get('token')
+    session = (PracticeSession.query
+               .filter_by(session_token=token, user_id=current_user.id)
+               .first()) if token else None
+    if not session:
+        return jsonify({'error': 'Session not found or not authorized'}), 404
+
+    card_state = db.session.get(SessionCardState, request.form.get('card_state_id', type=int) or 0)
+    if not card_state or card_state.session_id != session.id:
+        return jsonify({'error': 'Card state not found or not part of this session'}), 404
+    card = db.session.get(Card, card_state.card_id)
+
+    upload = request.files.get('audio')
+    if upload is None:
+        return jsonify({'error': 'No audio uploaded'}), 400
+
+    max_bytes = int(current_app.config.get('STT_MAX_BYTES') or DEFAULT_MAX_AUDIO_BYTES)
+    audio_bytes = upload.stream.read(max_bytes + 1)
+    if len(audio_bytes) > max_bytes:
+        return jsonify({'error': 'Recording is too large'}), 413
+    if not audio_bytes:
+        return jsonify({'error': 'No audio recorded'}), 400
+
+    reverse = request.form.get('reverse') == '1'
+    tags = [t.name for t in card.tags]
+    started = time.perf_counter()
+    try:
+        result = transcriber.transcribe(audio_bytes, tags=tags, reverse=reverse)
+    except STTError as exc:
+        return jsonify({'error': str(exc)}), 422
+
+    return jsonify({
+        'text': result.text,
+        'model': result.model,
+        'language': result.language,
+        'latency_ms': round((time.perf_counter() - started) * 1000, 1),
     })
 
 
@@ -686,6 +749,14 @@ def get_session_cards():
     if session.tag_filter:
         session_label = f'Tags: {session.tag_filter}'
 
+    stt_cfg = client_stt_config() if judge_available() else None
+    if _wants_text(request.args) and stt_cfg and stt_cfg.get('mode') == 'server':
+        warm_stt_in_background(
+            current_app.config,
+            [c['tags'] for c in cards_data],
+            include_reverse=(request.args.get('direction') == 'mixed'),
+        )
+
     return jsonify({
         'session': {
             'token': session.session_token,
@@ -693,7 +764,8 @@ def get_session_cards():
             'cardsCompleted': session.cards_completed,
             'deckName': session_label
         },
-        'cards': cards_data
+        'cards': cards_data,
+        'stt': stt_cfg,
     })
 
 

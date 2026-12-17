@@ -100,6 +100,7 @@ Restart after editing (`sudo systemctl restart calmcards`):
 - `JUDGE_MODEL` (default `jev-1.14.0`), `JUDGE_BASE_URL` (default `https://api.typesafe.ai`), `JUDGE_TIMEOUT` (default `5` seconds): JEV settings.
 - `JUDGE_PROVIDER` (default `jev` when a key is set): `fake` uses an offline string-matching judge for demos and tests.
 - `JUDGE_LOG_PATH` (default `instance/judge_log.jsonl`): Append-only JSONL log of every judgement and the grade given afterwards. See docs/text-mode.md.
+- `CALMCARDS_CONFIG` (default `instance/config.toml`): Optional TOML file for structured `[judge]`, `[stt]` (`provider = "onnx" | "browser"`) and per-tag `[stt.tags.<tag>]` settings. Pre-download local ONNX STT models with `uv run calmcards stt pull`.
 
 ## Local Development
 
@@ -120,6 +121,8 @@ uv run calmcards add-image ./diagram.png
 uv run calmcards fetch --tag "python"
 uv run calmcards update --id 42 --front "Updated question"
 uv run calmcards list-tags
+uv run calmcards stt status
+uv run calmcards stt pull
 ```
 
 Review directly over SSH:

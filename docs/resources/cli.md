@@ -84,6 +84,8 @@ uv run calmcards password
 | `list-tags` | none | none | Tags with card counts |
 | `db create-tables` | none | none | Create any missing database tables |
 | `db export` | `DIR` | none | One `.jsonl` file per database table |
+| `stt status` | none | none | Show configured speech-to-text provider and local model status |
+| `stt pull` | none | none | Download configured local ONNX speech-to-text models |
 
 ## Commands
 
@@ -262,6 +264,15 @@ history, practice sessions, your account (password and API key hashes
 included) and paired devices. Dates are ISO 8601 strings. Card images are
 files rather than rows; the command prints the media folder to copy along
 with the export.
+
+### Manage speech-to-text models
+
+When `[stt]` is configured with `provider = "onnx"` in `instance/config.toml` (see [Text mode](/docs/text-mode)), download the configured ONNX models into `instance/models/` and verify their status:
+
+<terminal title="Download and check STT models">
+calmcards stt pull
+calmcards stt status
+</terminal>
 
 ### Check the version
 

@@ -17,6 +17,8 @@ from pathlib import Path
 
 from flask import current_app
 
+from src.settings import effective_judge_settings
+
 DEFAULT_LOG_PATH = Path(__file__).resolve().parent.parent / 'instance' / 'judge_log.jsonl'
 
 # Ratings that mean "I got it right" when comparing a grade with a verdict.
@@ -26,8 +28,8 @@ _lock = threading.Lock()
 
 
 def log_path():
-    """Where the log lives: ``JUDGE_LOG_PATH`` or ``instance/judge_log.jsonl``."""
-    configured = current_app.config.get('JUDGE_LOG_PATH')
+    """Where the log lives: ``JUDGE_LOG_PATH``, ``[judge] log_path`` or ``instance/judge_log.jsonl``."""
+    configured = effective_judge_settings(current_app.config).log_path
     return Path(configured) if configured else DEFAULT_LOG_PATH
 
 
