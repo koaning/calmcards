@@ -553,8 +553,9 @@ def rate_card():
 def judge_answer():
     """Text mode: grade a typed answer with the judge model and log the verdict.
 
-    Returns the verdict, the judge's confidence and the rating to preselect.
-    The rating only counts once the learner submits it via ``/api/session/rate``.
+    Returns the verdict, the judge's confidence and the rating it gives the
+    card. The browser submits that rating via ``/api/session/rate`` (or Good,
+    if the learner overrides a wrong verdict).
     """
     judge = get_judge()
     if judge is None:

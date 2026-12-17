@@ -47,9 +47,10 @@ With **Type your answers** on (see [Text mode](/docs/text-mode)), each card asks
 | Action | Keys |
 | ------ | ---- |
 | Check your answer (empty: just show it) | `Enter` |
-| Accept the suggested grade | `Enter` |
-| Pick another grade | `1`–`4` |
+| Continue after a wrong answer (counts as Again) | `Space` or `Enter` |
 | Leave the answer box | `Escape` |
+
+A correct answer counts as **Good** and moves on by itself. If the judge can't be reached, the usual `1`–`4` grades apply.
 
 ## Tagging & search
 

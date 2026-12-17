@@ -37,7 +37,7 @@ DEFAULT_TIMEOUT = 5.0
 CORRECT = 'correct'
 INCORRECT = 'incorrect'
 
-# The grade preselected for each verdict; the learner can still pick another.
+# The grade each verdict gives the card (the learner can override a wrong one).
 SUGGESTED_RATINGS = {CORRECT: 'Good', INCORRECT: 'Again'}
 
 

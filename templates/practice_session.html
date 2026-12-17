@@ -116,10 +116,9 @@
                          autocomplete="off" autocapitalize="off" spellcheck="false"
                          :disabled="card.judging"
                          x-effect="if (card === currentCard && !showBack && !editing) $nextTick(() => $el.focus())">
-                  <button type="submit" class="text-answer-btn" :disabled="card.judging"
-                          x-text="card.judging ? 'Checking…' : 'Check'">Check</button>
                 </form>
-                <p class="hint"><kbd>Enter</kbd> to check &middot; leave it empty to just show the answer</p>
+                <p class="hint text-hint" x-show="!card.judging"><kbd>Enter</kbd> to check &middot; leave it empty to just show the answer</p>
+                <p class="hint text-hint" x-show="card.judging" data-testid="text-judging">Checking&hellip;</p>
               </div>
             </template>
             <div class="face-actions" x-show="card === currentCard && !card.options && !isText(card)">
@@ -150,23 +149,40 @@
             <div class="face-body card-text markdown-body {{ font_class|default('font-serif') }} card-content"
                  data-face="answer"
                  @click="toggleCard()"></div>
-            <div class="face-actions">
+            <!-- Text mode: the verdict grades the card. Correct moves on by itself;
+                 wrong (or nothing typed) waits so the answer can sink in. -->
+            <template x-if="autoGraded(card)">
+              <div class="face-actions" data-testid="text-result-actions">
+                <template x-if="card.judgement.verdict !== 'correct'">
+                  <div class="text-result">
+                    <button type="button" @click.stop="continueText()"
+                            class="show-answer-btn bg-gray-700 hover:bg-gray-800 dark:bg-gray-600 dark:hover:bg-gray-500 text-white font-medium px-6 py-2.5 rounded-md transition-colors">
+                      Continue
+                    </button>
+                    <button type="button" class="text-override" @click.stop="overrideText()"
+                            x-show="!card.judgement.skipped">I was right</button>
+                  </div>
+                </template>
+                <p class="hint" x-show="card.judgement.verdict === 'correct'">Moving on&hellip;</p>
+                <p class="hint" x-show="card.judgement.verdict !== 'correct'"><kbd>Space</kbd> or <kbd>Enter</kbd> to continue</p>
+              </div>
+            </template>
+            <div class="face-actions" x-show="!autoGraded(card)">
               <div class="grade-row">
-                <button @click.stop="submitRating('Again')" :class="isSuggested(card, 'Again') && 'grade-suggested'" :data-suggested="isSuggested(card, 'Again') ? 'true' : null" class="grade-btn bg-red-500 hover:bg-red-600 dark:bg-red-600 dark:hover:bg-red-500">
+                <button @click.stop="submitRating('Again')" class="grade-btn bg-red-500 hover:bg-red-600 dark:bg-red-600 dark:hover:bg-red-500">
                   <span>Again</span><span class="kbdhint">1</span>
                 </button>
-                <button @click.stop="submitRating('Hard')" :class="isSuggested(card, 'Hard') && 'grade-suggested'" :data-suggested="isSuggested(card, 'Hard') ? 'true' : null" class="grade-btn bg-orange-500 hover:bg-orange-600 dark:bg-orange-600 dark:hover:bg-orange-500">
+                <button @click.stop="submitRating('Hard')" class="grade-btn bg-orange-500 hover:bg-orange-600 dark:bg-orange-600 dark:hover:bg-orange-500">
                   <span>Hard</span><span class="kbdhint">2</span>
                 </button>
-                <button @click.stop="submitRating('Good')" :class="isSuggested(card, 'Good') && 'grade-suggested'" :data-suggested="isSuggested(card, 'Good') ? 'true' : null" class="grade-btn bg-yellow-500 hover:bg-yellow-600 dark:bg-yellow-600 dark:hover:bg-yellow-500">
+                <button @click.stop="submitRating('Good')" class="grade-btn bg-yellow-500 hover:bg-yellow-600 dark:bg-yellow-600 dark:hover:bg-yellow-500">
                   <span>Good</span><span class="kbdhint">3</span>
                 </button>
-                <button @click.stop="submitRating('Easy')" :class="isSuggested(card, 'Easy') && 'grade-suggested'" :data-suggested="isSuggested(card, 'Easy') ? 'true' : null" class="grade-btn bg-green-500 hover:bg-green-600 dark:bg-green-600 dark:hover:bg-green-500">
+                <button @click.stop="submitRating('Easy')" class="grade-btn bg-green-500 hover:bg-green-600 dark:bg-green-600 dark:hover:bg-green-500">
                   <span>Easy</span><span class="kbdhint">4</span>
                 </button>
               </div>
-              <p class="hint" x-show="!suggestedRating(card)"><kbd>1</kbd>&ndash;<kbd>4</kbd> to grade &middot; <kbd>&larr;</kbd> = Again</p>
-              <p class="hint" x-show="suggestedRating(card)"><kbd>Enter</kbd> to accept <span x-text="suggestedRating(card)"></span> &middot; <kbd>1</kbd>&ndash;<kbd>4</kbd> to pick another grade</p>
+              <p class="hint"><kbd>1</kbd>&ndash;<kbd>4</kbd> to grade &middot; <kbd>&larr;</kbd> = Again</p>
             </div>
           </div>
 
@@ -214,8 +230,11 @@ const CHOICE_CORRECT_MS = 600;
 const CHOICE_CORRECT_RATING = 'Hard';
 const CHOICE_WRONG_RATING = 'Again';
 
-// Text mode: the grade to preselect when the learner reveals without typing.
-const TEXT_SKIPPED_RATING = 'Again';
+// Text mode: the judge's verdict grades the card (mirrors SUGGESTED_RATINGS in
+// src/judge.py). A correct answer shows the real one this long, then moves on.
+const TEXT_CORRECT_MS = 900;
+const TEXT_CORRECT_RATING = 'Good';
+const TEXT_WRONG_RATING = 'Again';
 
 function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward', practiceChoice = false, practiceText = false) {
   return {
@@ -373,7 +392,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
       const card = this.currentCard;
       if (!card || !this.isText(card) || card.judging || card.answered) return;
       if (!card.typed.trim()) {
-        card.judgement = { skipped: true, suggested: TEXT_SKIPPED_RATING };
+        card.judgement = { skipped: true, suggested: TEXT_WRONG_RATING };
         card.answered = true;
         this.showBack = true;
         return;
@@ -398,15 +417,34 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
       }
       card.judging = false;
       card.answered = true;
-      if (this.currentCard === card) this.showBack = true;
+      if (this.currentCard !== card) return;
+      this.showBack = true;
+      if (card.judgement.verdict === 'correct') {
+        setTimeout(() => {
+          if (this.currentCard === card && card.answered) this.submitRating(card.judgement.suggested || TEXT_CORRECT_RATING);
+        }, TEXT_CORRECT_MS);
+      }
     },
 
-    suggestedRating(card) {
-      return (this.isText(card) && card.answered && card.judgement && card.judgement.suggested) || null;
+    // The verdict decides the grade, unless the judge couldn't be reached:
+    // then the usual four grade buttons are the fallback.
+    autoGraded(card) {
+      return this.isText(card) && card.answered && !!card.judgement && !card.judgement.error;
     },
 
-    isSuggested(card, rating) {
-      return this.suggestedRating(card) === rating;
+    // Wrong or empty answer: continue as Again.
+    continueText() {
+      const card = this.currentCard;
+      if (!this.autoGraded(card) || card.judgement.verdict === 'correct') return;
+      this.submitRating(card.judgement.suggested || TEXT_WRONG_RATING);
+    },
+
+    // The judge said wrong but the learner disagrees: count it as correct.
+    // The log records this as an override of the judge.
+    overrideText() {
+      const card = this.currentCard;
+      if (!this.autoGraded(card) || card.judgement.verdict === 'correct' || card.judgement.skipped) return;
+      this.submitRating(TEXT_CORRECT_RATING);
     },
 
     verdictKey(card) {
@@ -494,6 +532,8 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
         this.submitTyped();
         return;
       }
+      // Once judged, the verdict grades the card: no flipping back.
+      if (this.autoGraded(this.currentCard)) return;
       this.showBack = !this.showBack;
     },
 
@@ -832,6 +872,18 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
         }
       }
 
+      // Text mode, once judged: the verdict grades the card. Space/Enter
+      // continues after a wrong answer (a correct one moves on by itself); no
+      // flipping back or grade keys. Flag and edit still work.
+      if (this.autoGraded(top)) {
+        if (key === ' ' || key === 'Space' || key === 'Spacebar' || key === 'Enter') {
+          e.preventDefault();
+          this.continueText();
+          return;
+        }
+        if (!['f', 'KeyF', 'e', 'KeyE'].includes(key)) return;
+      }
+
       // Space to flip card
       if (key === ' ' || key === 'Space' || key === 'Spacebar') {
         e.preventDefault();
@@ -862,13 +914,6 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
 
       // Rating keys (only when showing back)
       if (this.showBack) {
-        // Text mode: Enter accepts the preselected grade.
-        const suggested = this.suggestedRating(this.currentCard);
-        if (key === 'Enter' && suggested) {
-          e.preventDefault();
-          this.submitRating(suggested);
-          return;
-        }
         // Left arrow = Again (the one unambiguous grade).
         if (key === 'ArrowLeft' || key === 'Left') {
           e.preventDefault();
@@ -1079,12 +1124,6 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
   }
   .text-answer-input:focus { outline: none; border-color: rgb(115 115 115); box-shadow: 0 0 0 3px rgba(115, 115, 115, .15); }
   .dark .text-answer-input { color: rgb(229 229 229); background: rgb(38 38 38); border-color: rgb(64 64 64); }
-  .text-answer-btn {
-    flex-shrink: 0; padding: .6rem 1.1rem; border-radius: .5rem;
-    color: #fff; font-weight: 500; background: rgb(64 64 64);
-  }
-  .text-answer-btn:hover:not(:disabled) { background: rgb(38 38 38); }
-  .text-answer-btn:disabled { opacity: .6; cursor: wait; }
   .verdict {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem;
     margin-bottom: .9rem; padding: .6rem .8rem; border-radius: .5rem;
@@ -1104,8 +1143,13 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
   .dark .verdict[data-verdict="correct"] .verdict-badge { background: rgb(20 83 45); color: rgb(187 247 208); }
   .dark .verdict[data-verdict="incorrect"] { border-color: rgb(127 29 29); background: rgb(69 10 10); }
   .dark .verdict[data-verdict="incorrect"] .verdict-badge { background: rgb(127 29 29); color: rgb(254 202 202); }
-  .grade-btn.grade-suggested { box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgb(23 23 23); }
-  .dark .grade-btn.grade-suggested { box-shadow: 0 0 0 2px rgb(23 23 23), 0 0 0 4px rgb(229 229 229); }
+  .text-result { display: flex; flex-direction: column; align-items: center; gap: .35rem; }
+  .text-override { font-size: .8rem; color: rgb(115 115 115); text-decoration: underline; text-underline-offset: 2px; padding: .25rem .5rem; }
+  .text-override:hover { color: rgb(38 38 38); }
+  .dark .text-override { color: rgb(163 163 163); }
+  .dark .text-override:hover { color: rgb(229 229 229); }
+  /* Unlike other hints, these stay on phones: they're the only cue. */
+  @media (max-width: 640px) { .text-hint { display: block; } }
 
   .flag { position: absolute; top: .75rem; right: .75rem; z-index: 2; font-size: 1.15rem; line-height: 1; cursor: pointer; }
 

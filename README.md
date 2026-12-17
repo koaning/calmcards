@@ -101,9 +101,10 @@ sure port 8080 is not reachable from the internet any other way.
 Instead of flipping a card and grading yourself, you can type the answer and let
 a judge model check it: tick **Type your answers** on the practice page. The
 judge is [JEV](https://arxiv.org/abs/2609.26550) from TypeSafe, a cheap,
-decision-only model (a verdict plus its probability, no rationale). You still
-pick the grade; the verdict only preselects one (Good for correct, Again for
-incorrect).
+decision-only model (a verdict plus its probability, no rationale). The
+verdict grades the card: correct counts as Good and moves on by itself, wrong
+shows the real answer and counts as Again (an "I was right" button overrides
+the judge).
 
 This is the only feature that calls an external service, so it is off by
 default and the checkbox only appears once it is configured. Add to `.env`:

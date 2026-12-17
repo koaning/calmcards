@@ -70,8 +70,8 @@ def read_judgements(path=None):
     Each judgement gets ``final_rating`` (``None`` if the card was never graded,
     e.g. the session was abandoned), ``agrees``: whether that grade points the
     same way as the verdict (a passing grade for "correct", Again for
-    "incorrect"), and ``overridden``: whether the learner picked something other
-    than the preselected grade. Both are ``None`` when there is nothing to
+    "incorrect"), and ``overridden``: whether the final grade differs from the
+    one the verdict gave (the learner clicked "I was right"). Both are ``None`` when there is nothing to
     compare.
     """
     events = read_events(path)
