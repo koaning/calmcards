@@ -22,7 +22,7 @@ from src.judge import (
     Judgement,
     judge_from_config,
 )
-from src.models import Card, PracticeSession, Review, ReviewMode, SessionCardState
+from src.models import Card, PracticeSession, Review, ReviewMode, SessionCardState, Tag
 
 # ---------- Fixtures ----------
 
@@ -241,6 +241,34 @@ def test_text_mode_offered_with_judge(logged_in, test_card, fake_judge):
     token = params['token'][0]
     session_page = logged_in.get(f'/practice/session?token={token}&text=1').get_data(as_text=True)
     assert "'forward', false, true)" in session_page
+
+
+def test_text_mode_drops_reverse_and_multiple_choice(logged_in, test_user, db_session, fake_judge):
+    tag = Tag(name='flags', user_id=test_user.id)
+    db_session.add(tag)
+    db_session.flush()
+    for name in ('Romania', 'Chad', 'Indonesia', 'Monaco'):
+        card = Card(front=f'flag of {name}', back=name, user_id=test_user.id)
+        card.tags = [tag]
+        db_session.add(card)
+    db_session.commit()
+
+    params, _ = _start(logged_in, tags='flags', text='1', direction='mixed', choice='1')
+    assert params['text'] == ['1']
+    assert 'direction' not in params
+    assert 'choice' not in params
+
+    token = params['token'][0]
+    # Even a hand-edited session URL keeps text mode forward-only and non-choice.
+    session_page = logged_in.get(
+        f'/practice/session?token={token}&text=1&direction=mixed&choice=1'
+    ).get_data(as_text=True)
+    assert "'forward', false, true)" in session_page
+
+    cards_payload = logged_in.get(
+        f'/api/session/cards?token={token}&text=1&choice=1'
+    ).get_json()
+    assert all(card['choices'] is None for card in cards_payload['cards'])
 
 
 def test_judge_then_override_logs_both_lines(logged_in, test_card, fake_judge, db_session):

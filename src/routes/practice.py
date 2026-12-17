@@ -285,16 +285,18 @@ def start_practice_session():
     db.session.commit()
 
     session_args = {'token': session_token}
-    if practice_direction != 'forward':
-        session_args['direction'] = practice_direction
-    # Multiple choice draws its wrong options from one tag, so it only applies
-    # when exactly one tag was picked.
-    if _wants_choice(request.values) and single_tag(tags_param):
-        session_args['choice'] = '1'
     # Text mode: type the answer and let the judge model grade it. Only offered
     # when a judge is configured; otherwise the session is plain self-grading.
+    # Typing answers always runs forward without multiple choice.
     if _wants_text(request.values):
         session_args['text'] = '1'
+    else:
+        if practice_direction != 'forward':
+            session_args['direction'] = practice_direction
+        # Multiple choice draws its wrong options from one tag, so it only applies
+        # when exactly one tag was picked.
+        if _wants_choice(request.values) and single_tag(tags_param):
+            session_args['choice'] = '1'
     return redirect(url_for('practice.practice_session', **session_args))
 
 
@@ -320,11 +322,15 @@ def practice_session():
         return redirect(url_for('practice.end_session', token=token))
 
     show_back = request.args.get('show_back', '0') == '1'
-    practice_direction = request.args.get('direction', 'forward')
-    if practice_direction not in {'forward', 'mixed'}:
-        practice_direction = 'forward'
-    practice_choice = _wants_choice(request.args) and single_tag(session.tag_filter) is not None
     practice_text = _wants_text(request.args)
+    if practice_text:
+        practice_direction = 'forward'
+        practice_choice = False
+    else:
+        practice_direction = request.args.get('direction', 'forward')
+        if practice_direction not in {'forward', 'mixed'}:
+            practice_direction = 'forward'
+        practice_choice = _wants_choice(request.args) and single_tag(session.tag_filter) is not None
 
     card_state = (SessionCardState.query
                  .filter(SessionCardState.session_id == session.id)
@@ -648,7 +654,11 @@ def get_session_cards():
                    .all())
 
     # Multiple choice: options for both directions, drawn from the session's one tag.
-    choice_tag = single_tag(session.tag_filter) if _wants_choice(request.args) else None
+    choice_tag = (
+        single_tag(session.tag_filter)
+        if _wants_choice(request.args) and not _wants_text(request.args)
+        else None
+    )
     choice_pool = []
     if choice_tag:
         choice_pool = db.session.execute(
