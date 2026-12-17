@@ -9,9 +9,10 @@ from pathlib import Path
 
 from playwright.sync_api import Page, expect
 
+from src.extensions import db
 from src.judge import Judge, JudgeError
 from src.judge_log import read_judgements
-from src.models import Review, ReviewMode
+from src.models import Card, Review, ReviewMode, Tag
 
 
 def _log_lines(app):
@@ -33,6 +34,64 @@ def test_text_mode_checkbox_starts_text_session(authenticated_page: Page, defaul
     # Reset the saved preference so other tests start from plain flashcards.
     page.goto("/practice")
     page.get_by_role("checkbox", name=re.compile("Type your answers")).uncheck()
+
+
+def test_text_mode_checkbox_nullifies_reverse_and_multiple_choice(
+    authenticated_page: Page, app, test_user_id, clean_user_data,  # noqa: ARG001
+):
+    with app.app_context():
+        flags = Tag(name="flags", user_id=test_user_id)
+        db.session.add(flags)
+        db.session.flush()
+        for name in ("Romania", "Chad", "Indonesia", "Monaco", "Poland"):
+            card = Card(front=f"flag of {name}", back=name, user_id=test_user_id)
+            card.tags = [flags]
+            db.session.add(card)
+        db.session.commit()
+
+    page = authenticated_page
+    page.evaluate("localStorage.removeItem('practicePrefs')")
+    page.goto("/practice")
+
+    page.get_by_label("Add tag").fill("flags")
+    page.get_by_label("Add tag").press("Enter")
+
+    reverse_cb = page.get_by_role("checkbox", name=re.compile("Include reverse cards"))
+    choice_cb = page.get_by_role("checkbox", name=re.compile("Include multiple choice"))
+    text_cb = page.get_by_role("checkbox", name=re.compile("Type your answers"))
+
+    reverse_cb.check()
+    choice_cb.check()
+    expect(reverse_cb).to_be_checked()
+    expect(choice_cb).to_be_checked()
+
+    # Ticking Type your answers unticks and disables both other checkboxes.
+    text_cb.check()
+    expect(reverse_cb).not_to_be_checked()
+    expect(reverse_cb).to_be_disabled()
+    expect(choice_cb).not_to_be_checked()
+    expect(choice_cb).to_be_disabled()
+    expect(page.get_by_test_id("reverse-cards-option")).to_contain_text("Off while typing your answers.")
+    expect(page.get_by_test_id("multiple-choice-option")).to_contain_text("Off while typing your answers.")
+
+    page.get_by_role("button", name="Start flashcards").click()
+    expect(page).to_have_url(re.compile(r"/practice/session\?.*text=1"))
+    assert "choice=1" not in page.url
+    assert "direction=mixed" not in page.url
+    expect(page.get_by_test_id("text-answer-input").first).to_be_visible()
+    expect(page.locator('[data-testid="choice-actions"]')).to_have_count(0)
+
+    # Back on /practice: remembered text mode keeps both disabled; unticking re-enables them (unticked).
+    page.goto("/practice")
+    expect(text_cb).to_be_checked()
+    expect(reverse_cb).to_be_disabled()
+    expect(choice_cb).to_be_disabled()
+
+    text_cb.uncheck()
+    expect(reverse_cb).to_be_enabled()
+    expect(reverse_cb).not_to_be_checked()
+    expect(choice_cb).to_be_enabled()
+    expect(choice_cb).not_to_be_checked()
 
 
 def _wait_for_grades(app, before, count, page):
@@ -193,6 +252,7 @@ def test_wrong_verdict_buttons_are_big_on_mobile(authenticated_page: Page, defau
     top.get_by_test_id("text-answer-input").fill("wrong answer")
     top.get_by_test_id("text-answer-input").press("Enter")
     expect(top.get_by_test_id("judge-verdict")).to_have_attribute("data-verdict", "incorrect")
+    top.locator(".face-answer").evaluate("el => Promise.all(el.getAnimations().map(a => a.finished))")
 
     card = top.bounding_box()
     cont = top.get_by_role("button", name=re.compile("Continue")).bounding_box()

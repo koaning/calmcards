@@ -11,14 +11,14 @@ Text mode is **optional and off by default**. It is the only CalmCards feature t
 
 ## Using it
 
-1. On the practice page, tick **Type your answers** and start the session. The setting applies to that session and is remembered for next time, like the other practice options.
+1. On the practice page, tick **Type your answers** and start the session. Ticking it turns off **Include reverse cards** and **Include multiple choice**, so every card shows the front and asks you to type the back. The setting applies to that session and is remembered for next time, like the other practice options.
 2. Each card shows a text box. Type your answer and press `Enter`.
 3. The card flips: what you typed and the judge's verdict sit above the real answer. There are no grade buttons: the verdict grades the card.
    - **Correct** counts as **Good**. The answer shows for a moment, then the card moves on by itself.
    - **Incorrect** counts as **Again**. The card waits so the right answer can sink in; press `Enter` or `Space` (or tap **Continue**) to move on. The card comes back later in the session.
    - Think the judge got it wrong? Press `R` (or tap **I was right**) to count it as **Good** instead. That override is logged, so you can later see how often you disagree with the judge.
 
-Leave the box empty and press `Enter` (or `Space` outside the box) to just see the answer; that skips the judge and counts as **Again**. Multiple-choice cards stay multiple choice. If the judge can't be reached, the card shows the answer with the usual four grade buttons and you grade it yourself.
+Leave the box empty and press `Enter` (or `Space` outside the box) to just see the answer; that skips the judge and counts as **Again**. If the judge can't be reached, the card shows the answer with the usual four grade buttons and you grade it yourself.
 
 ## The judge: JEV
 

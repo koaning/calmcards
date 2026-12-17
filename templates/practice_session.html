@@ -331,7 +331,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
     },
 
     orientCards(cards) {
-      const mixed = this.practiceDirection === 'mixed';
+      const mixed = !this.practiceText && this.practiceDirection === 'mixed';
       return cards.map((card, index) => {
         // The setting is deliberately predictable: reverse every second card,
         // rather than randomly changing direction while the learner practices.
@@ -340,7 +340,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
         // pattern runs in fours so both directions get multiple choice:
         // forward choice, reverse choice, forward flashcard, reverse flashcard.
         // A card already failed this session comes back as a flashcard.
-        const choiceSlot = this.practiceChoice && card.status !== 'again'
+        const choiceSlot = !this.practiceText && this.practiceChoice && card.status !== 'again'
           && (mixed ? Math.floor(index / 2) % 2 === 0 : index % 2 === 0);
         const options = choiceSlot && card.choices
           ? (card.choices[reverse ? 'reverse' : 'forward'] || null)
@@ -378,7 +378,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
     },
 
     // ---- Text mode ----
-    // Every card that isn't multiple choice asks for a typed answer.
+    // Every card in text mode asks for a typed answer.
     isText(card) {
       return this.practiceText && !!card && !card.options;
     },
