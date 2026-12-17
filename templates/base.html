@@ -134,6 +134,21 @@
           {% else %}
             <a href="/login" class="text-sm font-semibold text-neutral-900 dark:text-neutral-100 hover:text-neutral-600 dark:hover:text-neutral-400 transition-colors">Login</a>
           {% endif %}
+          {% if current_user.is_authenticated %}
+          <button type="button"
+                  x-data="{ hint: /Mac|iPhone|iPad|iPod/.test(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent) ? '⌘K' : 'Ctrl K' }"
+                  @click="$dispatch('open-command-palette')"
+                  data-testid="command-palette-button"
+                  aria-label="Open command palette"
+                  :title="`Command palette (${hint} or /)`"
+                  title="Command palette (Ctrl K or /)"
+                  class="flex items-center gap-1.5 p-1.5 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-800 focus:outline-none">
+            <svg xmlns="http://www.w3.org/2000/svg" class="size-4 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z" />
+            </svg>
+            <kbd data-testid="command-palette-hint" x-text="hint" class="hidden sm:inline px-1.5 py-0.5 rounded bg-neutral-100 dark:bg-neutral-800 font-mono text-xs text-neutral-500 dark:text-neutral-400">Ctrl K</kbd>
+          </button>
+          {% endif %}
           <button @click="darkMode = !darkMode" class="p-1.5 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-800 focus:outline-none" aria-label="Toggle dark mode">
             <svg x-show="!darkMode" xmlns="http://www.w3.org/2000/svg" class="size-4 text-neutral-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
               <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
@@ -187,7 +202,7 @@
     <div x-data="commandPalette()" 
          x-show="open" 
          x-cloak 
-         @keydown.window="handleGlobalKeydown($event)"
+         @open-command-palette.window="openPalette()"
          class="fixed inset-0 z-50 overflow-y-auto"
          style="display: none;">
       <!-- Backdrop -->
@@ -289,28 +304,58 @@
           
           init() {
             this.updateFilteredCommands();
+            // Capture phase: see Ctrl/Cmd+K before page handlers, and claim it
+            // with preventDefault() so the browser's own binding (e.g. GNOME
+            // Web's location bar) doesn't get it where the page is allowed to.
+            window.addEventListener('keydown', (e) => this.handleShortcutKeydown(e), true);
+            // Bubble phase, registered after the page's own components: the
+            // `/` fallback only fires when no page shortcut (e.g. the cards
+            // view's "/ search") already handled the key.
+            window.addEventListener('keydown', (e) => this.handleSlashKeydown(e));
           },
-          
-          handleGlobalKeydown(event) {
-            // Open palette with Cmd+K or Ctrl+K
-            if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
+
+          isTyping(target) {
+            if (!target || !(target instanceof Element)) return false;
+            if (target.isContentEditable) return true;
+            return !!target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]');
+          },
+
+          handleShortcutKeydown(event) {
+            // Ctrl+K on every platform, Cmd+K on Mac (metaKey is Super on Linux).
+            const isK = event.code === 'KeyK' || (event.key && event.key.toLowerCase() === 'k');
+            if (isK && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
               event.preventDefault();
-              if (!this.open) {
-                this.openPalette();
-              }
+              event.stopPropagation();
+              if (this.open) this.$refs.searchInput.focus();
+              else this.openPalette();
               return;
             }
-            
-            // Close palette with Escape
+
+            // Close palette with Escape (e.g. when focus left the input)
             if (event.key === 'Escape' && this.open) {
               event.preventDefault();
+              event.stopPropagation();
               this.close();
-              return;
             }
           },
-          
+
+          handleSlashKeydown(event) {
+            // Fallback for browsers that swallow Ctrl+K before the page sees it.
+            if (event.key !== '/' || this.open || event.defaultPrevented) return;
+            if (event.ctrlKey || event.metaKey || event.altKey) return;
+            if (this.isTyping(event.target)) return;
+            event.preventDefault();
+            this.openPalette();
+          },
+
           handleInputKeydown(event) {
-            if (event.key === 'ArrowDown') {
+            // Keys typed into the palette belong to the palette, not to page
+            // shortcuts listening on window (practice grading, flagging...).
+            event.stopPropagation();
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              this.close();
+            } else if (event.key === 'ArrowDown') {
               event.preventDefault();
               this.selectedIndex = Math.min(this.selectedIndex + 1, this.filteredCommands.length - 1);
             } else if (event.key === 'ArrowUp') {
@@ -329,8 +374,12 @@
             this.query = '';
             this.selectedIndex = 0;
             this.updateFilteredCommands();
+            // x-show may not have revealed the input by the first tick on
+            // busier pages, so retry on the next frame.
+            const focusInput = () => this.$refs.searchInput.focus();
             this.$nextTick(() => {
-              this.$refs.searchInput.focus();
+              focusInput();
+              if (document.activeElement !== this.$refs.searchInput) requestAnimationFrame(focusInput);
             });
           },
           
