@@ -23,6 +23,7 @@ Every page on this site has a Markdown twin — append `.md` to any docs URL (e.
 ## Hosting
 
 - [Self-hosting](/docs/self-host) — run CalmCards on your own Linux server, behind HTTPS.
+- [Text mode (typed answers)](/docs/text-mode) — optional: type your answer and let a judge model check it.
 
 ## Reference
 

@@ -78,6 +78,10 @@ def _e2e_env() -> Generator[tuple[Flask, str, str], None, None]:
             WTF_CSRF_METHODS=[],
             WTF_CSRF_CHECK_DEFAULT=False,
             MEDIA_ROOT=tempfile.mkdtemp(prefix="calmcards-e2e-media-"),
+            # Text mode uses the offline fake judge; nothing external is called.
+            JUDGE_PROVIDER="fake",
+            JUDGE_API_KEY="",
+            JUDGE_LOG_PATH=str(Path(tempfile.mkdtemp(prefix="calmcards-e2e-judge-")) / "judge_log.jsonl"),
         )
 
         with app.app_context():

@@ -1,6 +1,7 @@
 """Practice session routes and FSRS integration."""
 import json
 import random
+import time
 import uuid
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
@@ -21,8 +22,10 @@ from fsrs import Rating
 from sqlalchemy import and_, func, insert, or_, select
 from sqlalchemy.orm import joinedload
 
+from src import judge_log
 from src.content.markdown import preprocess_markdown
 from src.extensions import db
+from src.judge import JudgeError, get_judge, judge_available, suggested_rating
 from src.models import Card, PracticeSession, ReviewMode, SessionCardState, Tag, card_tags
 from src.scheduling.choices import CORRECT_RATING, WRONG_RATING, build_options, single_tag
 from src.scheduling.review import apply_rating
@@ -34,11 +37,18 @@ CARD_COUNT_CHOICES = (5, 10, 20, 50)
 DEFAULT_CARD_COUNT = 20
 MIN_CARD_COUNT = 5
 MAX_CARD_COUNT = 100
+# Longer typed answers are cut off before they reach the judge or the log.
+MAX_TYPED_ANSWER = 2000
 
 
 def _wants_choice(src):
     """Whether the request asks for multiple choice (``choice=1``)."""
     return (src.get('choice') or '').lower() in ('1', 'true', 'on', 'yes')
+
+
+def _wants_text(src):
+    """Whether the request asks for text mode (``text=1``) and a judge is configured."""
+    return (src.get('text') or '').lower() in ('1', 'true', 'on', 'yes') and judge_available()
 
 
 def _params_from_request():
@@ -149,6 +159,7 @@ def practice_home():
         default_card_count=DEFAULT_CARD_COUNT,
         min_card_count=MIN_CARD_COUNT,
         max_card_count=MAX_CARD_COUNT,
+        text_mode_available=judge_available(),
     )
 
 
@@ -182,7 +193,10 @@ def start_practice_session():
             tag_filter=None,
         ).first()
         if active_session:
-            return redirect(url_for('practice.practice_session', token=active_session.session_token))
+            resume_args = {'token': active_session.session_token}
+            if _wants_text(request.values):
+                resume_args['text'] = '1'
+            return redirect(url_for('practice.practice_session', **resume_args))
 
     # Build filtered card-id query without hydrating full Card text/tags.
     now = datetime.now(UTC)
@@ -277,6 +291,10 @@ def start_practice_session():
     # when exactly one tag was picked.
     if _wants_choice(request.values) and single_tag(tags_param):
         session_args['choice'] = '1'
+    # Text mode: type the answer and let the judge model grade it. Only offered
+    # when a judge is configured; otherwise the session is plain self-grading.
+    if _wants_text(request.values):
+        session_args['text'] = '1'
     return redirect(url_for('practice.practice_session', **session_args))
 
 
@@ -306,6 +324,7 @@ def practice_session():
     if practice_direction not in {'forward', 'mixed'}:
         practice_direction = 'forward'
     practice_choice = _wants_choice(request.args) and single_tag(session.tag_filter) is not None
+    practice_text = _wants_text(request.args)
 
     card_state = (SessionCardState.query
                  .filter(SessionCardState.session_id == session.id)
@@ -372,6 +391,7 @@ def practice_session():
         font_class=font_class,
         practice_direction=practice_direction,
         practice_choice=practice_choice,
+        practice_text=practice_text,
     )
 
 
@@ -405,7 +425,7 @@ def rate_card():
     except KeyError:
         return jsonify({'error': 'Invalid rating value'}), 400
 
-    if mode not in (None, 'choice'):
+    if mode not in (None, 'choice', 'text'):
         return jsonify({'error': 'Invalid mode'}), 400
     if mode == 'choice' and rating.name not in (CORRECT_RATING, WRONG_RATING):
         return jsonify({'error': f'Multiple choice rates {WRONG_RATING} or {CORRECT_RATING}'}), 400
@@ -422,6 +442,17 @@ def rate_card():
     review = apply_rating(card, current_user.id, rating, session_id=session.id, reviewed_at=now)
     if mode:
         db.session.add(ReviewMode(review=review, mode=mode))
+
+    # Text mode: record the grade that counted, linked to the judge's verdict,
+    # so the log shows whether we agreed with the judge.
+    judgement_id = (request.form.get('judgement_id') or '').strip()
+    if mode == 'text' and judgement_id:
+        judge_log.append_event('grade', {
+            'judgement_id': judgement_id[:64],
+            'card_id': card.id,
+            'session_id': session.id,
+            'final_rating': rating.name,
+        })
 
     if rating == Rating.Again:
         max_position = db.session.query(func.max(SessionCardState.position)).filter_by(session_id=session.id).scalar() or 0
@@ -514,6 +545,79 @@ def rate_card():
     return jsonify({
         'card': card_display,
         'progress': progress
+    })
+
+
+@practice_bp.route('/api/session/judge', methods=['POST'])
+@login_required
+def judge_answer():
+    """Text mode: grade a typed answer with the judge model and log the verdict.
+
+    Returns the verdict, the judge's confidence and the rating it gives the
+    card. The browser submits that rating via ``/api/session/rate`` (or Good,
+    if the learner overrides a wrong verdict).
+    """
+    judge = get_judge()
+    if judge is None:
+        return jsonify({'error': 'Text mode is not configured'}), 404
+
+    token = request.args.get('token')
+    session = (PracticeSession.query
+               .filter_by(session_token=token, user_id=current_user.id)
+               .first()) if token else None
+    if not session:
+        return jsonify({'error': 'Session not found or not authorized'}), 404
+
+    card_state = db.session.get(SessionCardState, request.form.get('card_state_id', type=int) or 0)
+    if not card_state or card_state.session_id != session.id:
+        return jsonify({'error': 'Card state not found or not part of this session'}), 404
+    card = db.session.get(Card, card_state.card_id)
+
+    answer = (request.form.get('answer') or '').strip()
+    if not answer:
+        return jsonify({'error': 'Type an answer first'}), 400
+    answer = answer[:MAX_TYPED_ANSWER]
+
+    # Reverse cards ask the back and expect the front.
+    reverse = request.form.get('reverse') == '1'
+    question, reference = (card.back, card.front) if reverse else (card.front, card.back)
+
+    record = {
+        'judgement_id': uuid.uuid4().hex,
+        'card_id': card.id,
+        'deck': session.tag_filter,
+        'session_id': session.id,
+        'reverse': reverse,
+        'front': question,
+        'reference_answer': reference,
+        'typed_answer': answer,
+        'model': judge.model_name,
+    }
+    started = time.perf_counter()
+    try:
+        result = judge.judge(question=question, reference=reference, answer=answer)
+    except JudgeError as exc:
+        record.update(verdict=None, confidence=None, error=str(exc)[:500],
+                      latency_ms=round((time.perf_counter() - started) * 1000, 1))
+        judge_log.append_event('judgement', record)
+        return jsonify({'error': 'The judge could not be reached; grade this one yourself.',
+                        'judgement_id': record['judgement_id']}), 502
+
+    record.update(
+        model=result.model or judge.model_name,
+        verdict=result.verdict,
+        confidence=result.confidence,
+        latency_ms=round((time.perf_counter() - started) * 1000, 1),
+        suggested_rating=suggested_rating(result.verdict),
+        details=result.raw,
+    )
+    judge_log.append_event('judgement', record)
+    return jsonify({
+        'judgement_id': record['judgement_id'],
+        'verdict': result.verdict,
+        'confidence': result.confidence,
+        'model': record['model'],
+        'suggested_rating': record['suggested_rating'],
     })
 
 

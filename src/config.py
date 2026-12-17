@@ -104,6 +104,16 @@ class Config:
     MEDIA_ROOT = os.environ.get('MEDIA_ROOT', '').strip() or str(DEFAULT_MEDIA_ROOT)
     MEDIA_MAX_BYTES = 5 * 1024 * 1024
 
+    # Optional text mode: typed answers graded by a judge model (src/judge.py).
+    # Unset JUDGE_API_KEY (and no JUDGE_PROVIDER=fake) keeps it switched off.
+    JUDGE_PROVIDER = os.environ.get('JUDGE_PROVIDER', '').strip()
+    JUDGE_API_KEY = os.environ.get('JUDGE_API_KEY', '').strip()
+    JUDGE_BASE_URL = os.environ.get('JUDGE_BASE_URL', '').strip()
+    JUDGE_MODEL = os.environ.get('JUDGE_MODEL', '').strip()
+    JUDGE_TIMEOUT = os.environ.get('JUDGE_TIMEOUT', '').strip()
+    # Append-only JSONL log of every judgement; defaults to instance/judge_log.jsonl.
+    JUDGE_LOG_PATH = os.environ.get('JUDGE_LOG_PATH', '').strip()
+
     PREFERRED_URL_SCHEME = os.environ.get('PREFERRED_URL_SCHEME', 'http')
 
     # Optional public origin for links handed to other devices (e.g. the

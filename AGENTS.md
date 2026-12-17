@@ -28,6 +28,13 @@ Use `uv` for all script related operations. Be aware that installation should be
 
 - Use `pathlib.Path` instead of `os.path` for all file path operations.
 
+## External services
+
+The only one is the optional text-mode judge (`src/judge.py`, configured by
+`JUDGE_*` env vars, documented in `docs/resources/text-mode.md`). Tests must
+never call it: use `JUDGE_PROVIDER=fake` (the e2e server does) or stub the HTTP
+session / monkeypatch `get_judge`.
+
 ## Schema Changes
 
 There are no migrations. Tables are created from the models with

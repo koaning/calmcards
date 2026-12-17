@@ -7,7 +7,7 @@
 
 {% block content %}
 <div class="container mx-auto max-w-3xl px-4 py-2"
-     x-data="practiceSession('{{ session.session_token }}', '{{ csrf_token }}', '{{ practice_direction }}', {{ 'true' if practice_choice else 'false' }})"
+     x-data="practiceSession('{{ session.session_token }}', '{{ csrf_token }}', '{{ practice_direction }}', {{ 'true' if practice_choice else 'false' }}, {{ 'true' if practice_text else 'false' }})"
      @keydown.window="handleKey($event)">
 
   <!-- Header section with navigation and session info -->
@@ -77,7 +77,7 @@
             <div class="face-label" x-text="card.reverse ? 'Back' : 'Front'"></div>
             <div class="face-body card-text markdown-body {{ font_class|default('font-serif') }} card-content"
                  data-face="prompt"
-                 @click="card === currentCard && toggleCard()"></div>
+                 @click="card === currentCard && (isText(card) ? focusAnswer() : toggleCard())"></div>
             <!-- Multiple choice: pick the answer from options in the same tag -->
             <template x-if="card.options">
               <div class="face-actions" x-show="card === currentCard" data-testid="choice-actions">
@@ -104,7 +104,24 @@
                 <p class="hint" x-show="card.picked != null && !card.options[card.picked].correct"><kbd>Space</kbd> to continue</p>
               </div>
             </template>
-            <div class="face-actions" x-show="card === currentCard && !card.options">
+            <!-- Text mode: type the answer; the judge model grades it -->
+            <template x-if="isText(card)">
+              <div class="face-actions" x-show="card === currentCard" data-testid="text-actions">
+                <form class="text-answer" @submit.prevent="card === currentCard && submitTyped()">
+                  <input type="text" x-model="card.typed"
+                         class="text-answer-input"
+                         data-testid="text-answer-input"
+                         aria-label="Your answer"
+                         placeholder="Type your answer&hellip;"
+                         autocomplete="off" autocapitalize="off" spellcheck="false"
+                         :disabled="card.judging"
+                         x-effect="if (card === currentCard && !showBack && !editing) $nextTick(() => $el.focus())">
+                </form>
+                <p class="hint text-hint" x-show="!card.judging"><kbd>Enter</kbd> to check &middot; leave it empty to just show the answer</p>
+                <p class="hint text-hint" x-show="card.judging" data-testid="text-judging">Checking&hellip;</p>
+              </div>
+            </template>
+            <div class="face-actions" x-show="card === currentCard && !card.options && !isText(card)">
               <!-- No big button: tapping the card shows the answer. This hint is
                    the only cue, so it stays visible on phones too. -->
               <button type="button" class="hint reveal-hint" aria-label="Show answer"
@@ -118,10 +135,45 @@
           <!-- Back (answer + grades) -->
           <div class="face face-answer" x-show="card === currentCard && showBack" x-cloak>
             <div class="face-label" x-text="card.reverse ? 'Front' : 'Back'"></div>
+            <!-- Text mode: what you typed and the judge's verdict, next to the real answer -->
+            <template x-if="isText(card) && card.answered">
+              <div class="verdict" data-testid="judge-verdict" :data-verdict="verdictKey(card)">
+                <div class="verdict-typed">
+                  <span class="verdict-label">You typed</span>
+                  <span class="verdict-text" data-testid="typed-answer"
+                        x-text="card.typed.trim() ? card.typed.trim() : '(nothing)'"></span>
+                </div>
+                <div class="verdict-badge" data-testid="verdict-badge" x-text="verdictText(card)"></div>
+              </div>
+            </template>
             <div class="face-body card-text markdown-body {{ font_class|default('font-serif') }} card-content"
                  data-face="answer"
                  @click="toggleCard()"></div>
-            <div class="face-actions">
+            <!-- Text mode: the verdict grades the card. Correct moves on by itself;
+                 wrong (or nothing typed) waits so the answer can sink in. -->
+            <template x-if="autoGraded(card)">
+              <div class="face-actions" data-testid="text-result-actions">
+                <template x-if="card.judgement.verdict !== 'correct'">
+                  <div class="grade-row text-result">
+                    <button type="button" @click.stop="continueText()"
+                            class="grade-btn text-result-btn bg-gray-700 hover:bg-gray-800 dark:bg-gray-600 dark:hover:bg-gray-500">
+                      <span>Continue</span><span class="kbdhint">Enter</span>
+                    </button>
+                    <template x-if="!card.judgement.skipped">
+                      <button type="button" @click.stop="overrideText()"
+                              class="grade-btn text-result-btn text-override">
+                        <span>I was right</span><span class="kbdhint">R</span>
+                      </button>
+                    </template>
+                  </div>
+                </template>
+                <p class="hint text-hint" x-show="card.judgement.verdict === 'correct'">Moving on&hellip;</p>
+                <p class="hint" x-show="card.judgement.verdict !== 'correct'">
+                  <kbd>Enter</kbd> or <kbd>Space</kbd> to continue (counts as Again)<span x-show="!card.judgement.skipped"> &middot; <kbd>R</kbd> if you were right</span>
+                </p>
+              </div>
+            </template>
+            <div class="face-actions" x-show="!autoGraded(card)">
               <div class="grade-row">
                 <button @click.stop="submitRating('Again')" class="grade-btn bg-red-500 hover:bg-red-600 dark:bg-red-600 dark:hover:bg-red-500">
                   <span>Again</span><span class="kbdhint">1</span>
@@ -184,13 +236,20 @@ const CHOICE_CORRECT_MS = 600;
 const CHOICE_CORRECT_RATING = 'Hard';
 const CHOICE_WRONG_RATING = 'Again';
 
-function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward', practiceChoice = false) {
+// Text mode: the judge's verdict grades the card (mirrors SUGGESTED_RATINGS in
+// src/judge.py). A correct answer shows the real one this long, then moves on.
+const TEXT_CORRECT_MS = 900;
+const TEXT_CORRECT_RATING = 'Good';
+const TEXT_WRONG_RATING = 'Again';
+
+function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward', practiceChoice = false, practiceText = false) {
   return {
     // Session state
     sessionToken: sessionToken,
     csrfToken: csrfToken,
     practiceDirection: practiceDirection,
     practiceChoice: practiceChoice,
+    practiceText: practiceText,
     deckName: '',
     totalCards: 0,
     cardsCompleted: 0,
@@ -291,6 +350,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
           reverse,
           options,
           picked: null,
+          ...this.freshTextState(),
           prompt: reverse ? card.back : card.front,
           answer: reverse ? card.front : card.back,
         };
@@ -315,6 +375,102 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
       const card = this.currentCard;
       if (!card || !card.options || card.picked == null) return;
       this.submitRating(card.options[card.picked].correct ? CHOICE_CORRECT_RATING : CHOICE_WRONG_RATING);
+    },
+
+    // ---- Text mode ----
+    // Every card that isn't multiple choice asks for a typed answer.
+    isText(card) {
+      return this.practiceText && !!card && !card.options;
+    },
+
+    freshTextState() {
+      return { typed: '', judging: false, answered: false, judgement: null };
+    },
+
+    focusAnswer() {
+      const el = this.$root.querySelector('.deck-card[data-top="true"] [data-testid="text-answer-input"]');
+      if (el) el.focus();
+    },
+
+    // Send the typed answer to the judge, then show it next to the real answer.
+    // An empty answer skips the judge: it just reveals, with Again preselected.
+    async submitTyped() {
+      const card = this.currentCard;
+      if (!card || !this.isText(card) || card.judging || card.answered) return;
+      // Leave the answer box: it is about to be hidden, and keys typed there
+      // never reach the shortcuts.
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      if (!card.typed.trim()) {
+        card.judgement = { skipped: true, suggested: TEXT_WRONG_RATING };
+        card.answered = true;
+        this.showBack = true;
+        return;
+      }
+      card.judging = true;
+      try {
+        const resp = await fetch(`/api/session/judge?token=${this.sessionToken}`, {
+          method: 'POST',
+          headers: { 'X-CSRFToken': this.csrfToken },
+          body: new URLSearchParams({
+            card_state_id: card.stateId,
+            answer: card.typed,
+            reverse: card.reverse ? '1' : '0',
+          }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        card.judgement = resp.ok
+          ? { id: data.judgement_id, verdict: data.verdict, confidence: data.confidence, suggested: data.suggested_rating }
+          : { id: data.judgement_id || null, error: data.error || 'The judge could not be reached; grade this one yourself.' };
+      } catch (e) {
+        card.judgement = { error: 'The judge could not be reached; grade this one yourself.' };
+      }
+      card.judging = false;
+      card.answered = true;
+      if (this.currentCard !== card) return;
+      this.showBack = true;
+      if (card.judgement.verdict === 'correct') {
+        setTimeout(() => {
+          if (this.currentCard === card && card.answered) this.submitRating(card.judgement.suggested || TEXT_CORRECT_RATING);
+        }, TEXT_CORRECT_MS);
+      }
+    },
+
+    // The verdict decides the grade, unless the judge couldn't be reached:
+    // then the usual four grade buttons are the fallback.
+    autoGraded(card) {
+      return this.isText(card) && card.answered && !!card.judgement && !card.judgement.error;
+    },
+
+    // Wrong or empty answer: continue as Again.
+    continueText() {
+      const card = this.currentCard;
+      if (!this.autoGraded(card) || card.judgement.verdict === 'correct') return;
+      this.submitRating(card.judgement.suggested || TEXT_WRONG_RATING);
+    },
+
+    // The judge said wrong but the learner disagrees: count it as correct.
+    // The log records this as an override of the judge.
+    overrideText() {
+      const card = this.currentCard;
+      if (!this.autoGraded(card) || card.judgement.verdict === 'correct' || card.judgement.skipped) return;
+      this.submitRating(TEXT_CORRECT_RATING);
+    },
+
+    verdictKey(card) {
+      const j = card.judgement || {};
+      if (j.skipped) return 'skipped';
+      if (j.error) return 'error';
+      return j.verdict || 'error';
+    },
+
+    verdictText(card) {
+      const j = card.judgement || {};
+      if (j.skipped) return 'Not judged: no answer typed';
+      if (j.error) return j.error;
+      const label = j.verdict === 'correct' ? '✓ Correct' : '✗ Incorrect';
+      return typeof j.confidence === 'number'
+        ? `${label} · ${Math.round(j.confidence * 100)}% confident`
+        : label;
     },
 
     choiceClass(card, i) {
@@ -343,7 +499,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
     // Initialize: load all cards from backend
     async init() {
       try {
-        const choiceParam = this.practiceChoice ? '&choice=1' : '';
+        const choiceParam = this.practiceChoice ? '&choice=1' : '';  // text mode needs nothing extra
         const response = await fetch(`/api/session/cards?token=${this.sessionToken}${choiceParam}`);
         if (!response.ok) {
           throw new Error('Failed to load session');
@@ -380,6 +536,13 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
     toggleCard() {
       // Multiple-choice cards are answered by picking, not by flipping.
       if (this.currentCard && this.currentCard.options) return;
+      // Text mode: revealing the answer without typing counts as "no answer".
+      if (this.isText(this.currentCard) && !this.currentCard.answered) {
+        this.submitTyped();
+        return;
+      }
+      // Once judged, the verdict grades the card: no flipping back.
+      if (this.autoGraded(this.currentCard)) return;
       this.showBack = !this.showBack;
     },
 
@@ -391,13 +554,16 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
       const card = this.currentCard;
       if (!card || card.exiting) return;
       this.showBack = false;
-      const mode = card.options ? 'choice' : null;
-      if (rating === 'Again') this.requeue(card, mode);
-      else this.dismiss(card, rating, mode);
+      const mode = card.options ? 'choice' : (this.isText(card) && card.answered ? 'text' : null);
+      // Text mode: send the judgement id along so the log links the verdict to
+      // the grade that actually counted.
+      const judgementId = mode === 'text' && card.judgement ? card.judgement.id || null : null;
+      if (rating === 'Again') this.requeue(card, mode, judgementId);
+      else this.dismiss(card, rating, mode, judgementId);
     },
 
     // Again: two-phase whoosh-left → tuck-under, then push to the end of the queue.
-    requeue(card, mode = null) {
+    requeue(card, mode = null, judgementId = null) {
       // Where will this card land once requeued? = how many other live cards will
       // sit ahead of it. That decides the landing pose (see cardStyle):
       //   0          -> Case 2: it becomes the next card; return it to the front.
@@ -408,7 +574,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
       card.reqCase = ahead === 0 ? 2 : (ahead <= P.visible ? 3 : 1);
 
       card.exiting = 'req-out';  // phase 1: fling left, on top
-      this.syncRatingToBackend(card.stateId, 'Again', mode);  // non-blocking (status: again)
+      this.syncRatingToBackend(card.stateId, 'Again', mode, judgementId);  // non-blocking (status: again)
       const { reqOutMs: outMs, reqHoldMs: holdMs, reqUnderMs: underMs } = P;
 
       setTimeout(() => {
@@ -425,13 +591,15 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
           // A missed multiple-choice card comes back as a plain flashcard.
           card.options = null;
           card.picked = null;
+          // In text mode it asks for a fresh answer next time round.
+          Object.assign(card, this.freshTextState());
           this.queue.push(card);
         }
       }, outMs + holdMs + underMs);
     },
 
     // Hard/Good/Easy: two-phase whoosh-right → fade, then remove from the queue.
-    dismiss(card, rating, mode = null) {
+    dismiss(card, rating, mode = null, judgementId = null) {
       // Advance progress immediately so the bar moves as the card flings out.
       this.cardsCompleted++;
       // Finality is robust via the completed count: Again never increments and
@@ -441,7 +609,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
 
       card.exiting = 'done-out';  // phase 1: fling right, on top
       // Keep the sync promise so the final card can await the redirect.
-      const sync = this.syncRatingToBackend(card.stateId, rating, mode);
+      const sync = this.syncRatingToBackend(card.stateId, rating, mode, judgementId);
 
       setTimeout(() => {
         if (card.exiting === 'done-out') card.exiting = 'done-fade';  // phase 2: fade
@@ -464,7 +632,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
 
     // Sync rating to backend. Returns parsed JSON when present, or null on
     // failure. Callers that don't care about the response can ignore it.
-    async syncRatingToBackend(stateId, rating, mode = null) {
+    async syncRatingToBackend(stateId, rating, mode = null, judgementId = null) {
       try {
         const resp = await fetch(`/api/session/rate?token=${this.sessionToken}`, {
           method: 'POST',
@@ -473,6 +641,7 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
             'X-CSRFToken': this.csrfToken
           },
           body: `card_state_id=${stateId}&rating=${rating}` + (mode ? `&mode=${mode}` : '')
+            + (judgementId ? `&judgement_id=${encodeURIComponent(judgementId)}` : '')
         });
         const ct = resp.headers.get('content-type') || '';
         if (ct.includes('application/json')) {
@@ -679,6 +848,14 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
 
       const key = e.key || e.code;
 
+      // Text mode: keys typed into the answer box belong to the answer. Escape
+      // just leaves the box, so a second Escape still quits practice.
+      const tag = e.target && e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') {
+        if (key === 'Escape') { e.preventDefault(); e.target.blur(); }
+        return;
+      }
+
       // Escape to quit practice and go back to cards
       if (key === 'Escape') {
         e.preventDefault();
@@ -702,6 +879,25 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
           if (top.picked != null) this.continueChoice();
           return;
         }
+      }
+
+      // Text mode, once judged: the verdict grades the card. Enter/Space
+      // continues after a wrong answer and R says "I was right" (a correct one
+      // moves on by itself); no flipping back or grade keys. Flag and edit
+      // still work. Typing in the answer box never gets here (see above).
+      if (this.autoGraded(top)) {
+        if (key === ' ' || key === 'Space' || key === 'Spacebar' || key === 'Enter') {
+          e.preventDefault();
+          this.continueText();
+          return;
+        }
+        // R: "I was right" (not Cmd/Ctrl+R, which reloads the page).
+        if ((key === 'r' || key === 'R' || key === 'KeyR') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          e.preventDefault();
+          this.overrideText();
+          return;
+        }
+        if (!['f', 'KeyF', 'e', 'KeyE'].includes(key)) return;
       }
 
       // Space to flip card
@@ -933,6 +1129,49 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
   .dark .choice-btn.choice-wrong { background: rgb(127 29 29); border-color: rgb(239 68 68); }
   .choice-btn.choice-dim { opacity: .45; }
   @media (max-width: 639px) { .choice-key { display: none; } }
+
+  /* ---- Text mode ---- */
+  .text-answer { display: flex; gap: .5rem; width: 100%; }
+  .text-answer-input {
+    flex: 1 1 auto; min-width: 0;
+    padding: .6rem .8rem; font-size: 1rem;
+    color: rgb(23 23 23); background: #fff;
+    border: 1px solid rgb(212 212 212); border-radius: .5rem;
+  }
+  .text-answer-input:focus { outline: none; border-color: rgb(115 115 115); box-shadow: 0 0 0 3px rgba(115, 115, 115, .15); }
+  .dark .text-answer-input { color: rgb(229 229 229); background: rgb(38 38 38); border-color: rgb(64 64 64); }
+  .verdict {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .75rem;
+    margin-bottom: .9rem; padding: .6rem .8rem; border-radius: .5rem;
+    border: 1px solid rgb(229 229 229); background: rgb(250 250 250);
+  }
+  .dark .verdict { border-color: rgb(64 64 64); background: rgb(38 38 38); }
+  .verdict-typed { min-width: 0; display: flex; flex-direction: column; }
+  .verdict-label { font-size: .7rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: rgb(115 115 115); }
+  .verdict-text { font-size: 1rem; overflow-wrap: anywhere; }
+  .verdict-badge { flex-shrink: 0; font-size: .85rem; font-weight: 600; padding: .25rem .6rem; border-radius: 9999px;
+    background: rgb(229 229 229); color: rgb(64 64 64); }
+  .verdict[data-verdict="correct"] { border-color: rgb(134 239 172); background: rgb(240 253 244); }
+  .verdict[data-verdict="correct"] .verdict-badge { background: rgb(220 252 231); color: rgb(21 128 61); }
+  .verdict[data-verdict="incorrect"] { border-color: rgb(252 165 165); background: rgb(254 242 242); }
+  .verdict[data-verdict="incorrect"] .verdict-badge { background: rgb(254 226 226); color: rgb(185 28 28); }
+  .dark .verdict[data-verdict="correct"] { border-color: rgb(22 101 52); background: rgb(5 46 22); }
+  .dark .verdict[data-verdict="correct"] .verdict-badge { background: rgb(20 83 45); color: rgb(187 247 208); }
+  .dark .verdict[data-verdict="incorrect"] { border-color: rgb(127 29 29); background: rgb(69 10 10); }
+  .dark .verdict[data-verdict="incorrect"] .verdict-badge { background: rgb(127 29 29); color: rgb(254 202 202); }
+  /* After a wrong verdict: Continue + "I was right", same size as grade buttons,
+     with comfortable tap targets on phones. */
+  .text-result-btn { min-height: 2.75rem; border: 1px solid transparent; }
+  .grade-btn.text-override {
+    color: rgb(38 38 38); background: #fff; border: 1px solid rgb(163 163 163);
+  }
+  .grade-btn.text-override:hover { background: rgb(245 245 245); border-color: rgb(82 82 82); }
+  .grade-btn.text-override .kbdhint { background: rgba(0, 0, 0, .07); }
+  .dark .grade-btn.text-override { color: rgb(229 229 229); background: transparent; border-color: rgb(115 115 115); }
+  .dark .grade-btn.text-override:hover { background: rgb(38 38 38); border-color: rgb(163 163 163); }
+  .dark .grade-btn.text-override .kbdhint { background: rgba(255, 255, 255, .12); }
+  /* Unlike other hints, these stay on phones: they're the only cue. */
+  @media (max-width: 640px) { .text-hint { display: block; } }
 
   .flag { position: absolute; top: .75rem; right: .75rem; z-index: 2; font-size: 1.15rem; line-height: 1; cursor: pointer; }
 

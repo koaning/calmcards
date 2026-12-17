@@ -40,6 +40,19 @@ With **Include multiple choice** on (it needs exactly one tag selected), some ca
 
 A correct pick counts as **Hard** and a wrong one as **Again**: picking from a list is easier than recalling the answer, so it moves a card on less than a flashcard rated Good.
 
+### Text mode
+
+With **Type your answers** on (see [Text mode](/docs/text-mode)), each card asks you to type the answer.
+
+| Action | Keys |
+| ------ | ---- |
+| Check your answer (empty: just show it) | `Enter` |
+| Continue after a wrong answer (counts as Again) | `Enter` or `Space` |
+| I was right: override a wrong verdict (counts as Good) | `R` |
+| Leave the answer box | `Escape` |
+
+A correct answer counts as **Good** and moves on by itself. If the judge can't be reached, the usual `1`–`4` grades apply.
+
 ## Tagging & search
 
 These shortcuts apply on the [cards page](/cards), where you tag and filter your library.

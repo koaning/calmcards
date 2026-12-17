@@ -56,7 +56,7 @@
     <p>A personal spaced repetition flashcard app built with Flask and SQLite, meant to be self-hosted on a single Linux server.</p>
 
     <ul>
-      <li><strong>Minimal by default:</strong> One Python process, one SQLite file, local media folder, no external services, no telemetry, no public sign-up.</li>
+      <li><strong>Minimal by default:</strong> One Python process, one SQLite file, local media folder, no external services, no telemetry, no public sign-up. (Optional <a href="/docs/text-mode">text mode</a> calls a judge model, and only once you configure it.)</li>
       <li><strong>FSRS scheduling:</strong> Reviews are scheduled with <a href="https://github.com/open-spaced-repetition/py-fsrs" target="_blank" rel="noopener">FSRS</a> instead of fixed intervals, with optional multiple-choice rounds that draw wrong answers from cards with the same tag.</li>
       <li><strong>Expressive Markdown cards:</strong> Code blocks, <code>&lt;terminal&gt;</code> snippets, KaTeX math, <code>&lt;fret-board&gt;</code> chords, drag-and-drop images, and unlabeled <code>&lt;geojson&gt;</code> maps.</li>
       <li><strong>Bulk import &amp; export:</strong> Load or dump your whole library as JSON, script it with the <a href="/docs/cli"><code>calmcards</code> CLI</a>, or use the full <a href="/docs/api">REST API</a>.</li>

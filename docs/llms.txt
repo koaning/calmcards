@@ -1,6 +1,6 @@
 # CalmCards
 
-> Personal, single-owner spaced repetition flashcard server built with Flask, SQLite, and FSRS. One Linux server, one SQLite file, no external services.
+> Personal, single-owner spaced repetition flashcard server built with Flask, SQLite, and FSRS. One Linux server, one SQLite file, no external services (except the optional, off-by-default text mode, which calls the JEV judge model).
 
 Repository: https://github.com/koaning/calmcards
 
@@ -96,6 +96,10 @@ Restart after editing (`sudo systemctl restart calmcards`):
 - `CALMCARDS_BIND` (default `127.0.0.1:8080`): Gunicorn bind address. Only use `0.0.0.0:8080` when an external proxy terminates HTTPS on another host and port 8080 is firewalled from the public internet.
 - `PUBLIC_BASE_URL` (optional): Explicit origin for device pairing URLs (e.g. `https://cards.example.com`).
 - `MEDIA_ROOT` (default `instance/media`): Directory for uploaded card images.
+- `JUDGE_API_KEY` (optional): TypeSafe API key; turns on text mode (typed answers graded by the JEV judge model). Without it text mode is hidden.
+- `JUDGE_MODEL` (default `jev-1.14.0`), `JUDGE_BASE_URL` (default `https://api.typesafe.ai`), `JUDGE_TIMEOUT` (default `5` seconds): JEV settings.
+- `JUDGE_PROVIDER` (default `jev` when a key is set): `fake` uses an offline string-matching judge for demos and tests.
+- `JUDGE_LOG_PATH` (default `instance/judge_log.jsonl`): Append-only JSONL log of every judgement and the grade given afterwards. See docs/text-mode.md.
 
 ## Local Development
 
@@ -161,4 +165,5 @@ curl -H "Authorization: Bearer $CALMCARDS_API_KEY" \
 - [API v1 reference](docs/api.md)
 - [Handheld client](docs/handheld.md)
 - [Self-hosting](docs/self-host.md)
+- [Text mode (typed answers)](docs/text-mode.md)
 - [Keyboard shortcuts](docs/shortcuts.md)
