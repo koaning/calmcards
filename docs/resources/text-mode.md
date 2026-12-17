@@ -15,8 +15,8 @@ Text mode is **optional and off by default**. It is the only CalmCards feature t
 2. Each card shows a text box. Type your answer and press `Enter`.
 3. The card flips: what you typed and the judge's verdict sit above the real answer. There are no grade buttons: the verdict grades the card.
    - **Correct** counts as **Good**. The answer shows for a moment, then the card moves on by itself.
-   - **Incorrect** counts as **Again**. The card waits so the right answer can sink in; press `Space` or `Enter` (or **Continue**) to move on. The card comes back later in the session.
-   - Think the judge got it wrong? Click **I was right** to count it as **Good** instead. That override is logged, so you can later see how often you disagree with the judge.
+   - **Incorrect** counts as **Again**. The card waits so the right answer can sink in; press `Enter` or `Space` (or tap **Continue**) to move on. The card comes back later in the session.
+   - Think the judge got it wrong? Press `R` (or tap **I was right**) to count it as **Good** instead. That override is logged, so you can later see how often you disagree with the judge.
 
 Leave the box empty and press `Enter` (or `Space` outside the box) to just see the answer; that skips the judge and counts as **Again**. Multiple-choice cards stay multiple choice. If the judge can't be reached, the card shows the answer with the usual four grade buttons and you grade it yourself.
 
@@ -55,4 +55,4 @@ Once the card is graded (by the verdict, or by you with **I was right**), a seco
 {"event": "grade", "timestamp": "…", "judgement_id": "3f2a…", "card_id": 42, "session_id": 7, "final_rating": "Good"}
 ```
 
-`deck` is the session's tag filter (empty for all cards). The file is only ever appended to. To see how often you agree with the judge, join the two kinds of line, for example with `src.judge_log.read_judgements()`, which adds `final_rating`, `agrees` (did your grade point the same way as the verdict?) and `overridden` (did you click **I was right**, i.e. is the final grade different from the verdict's `suggested_rating`?) to each judgement.
+`deck` is the session's tag filter (empty for all cards). The file is only ever appended to. To see how often you agree with the judge, join the two kinds of line, for example with `src.judge_log.read_judgements()`, which adds `final_rating`, `agrees` (did your grade point the same way as the verdict?) and `overridden` (did you press **I was right**, i.e. is the final grade different from the verdict's `suggested_rating`?) to each judgement.

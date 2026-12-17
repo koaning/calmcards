@@ -10,6 +10,7 @@ from pathlib import Path
 from playwright.sync_api import Page, expect
 
 from src.judge import Judge, JudgeError
+from src.judge_log import read_judgements
 from src.models import Review, ReviewMode
 
 
@@ -105,23 +106,38 @@ def test_wrong_answer_shows_answer_then_continues_as_again(app, authenticated_pa
     expect(page.locator('.deck-card[data-top="true"]')).not_to_have_attribute("data-card-id", card_id)
     expect(page.get_by_text("Progress: 0 / 10")).to_be_visible()
 
-    # Second card: wrong per the judge, but the learner overrides it.
+    # Second card: wrong per the judge, but the learner overrides it with R.
+    # Typing an "r" into the answer box must not trigger it.
+    top = page.locator('.deck-card[data-top="true"]')
+    box = top.get_by_test_id("text-answer-input")
+    expect(box).to_be_focused()
+    box.type("right or wrong")
+    expect(box).to_have_value("right or wrong")
+    box.press("Enter")
+    expect(top.get_by_test_id("judge-verdict")).to_have_attribute("data-verdict", "incorrect")
+    expect(top.get_by_role("button", name=re.compile("I was right"))).to_contain_text("R")
+    page.keyboard.press("r")
+    expect(page.get_by_text("Progress: 1 / 10")).to_be_visible()
+
+    # Third card: the button works too.
     top = page.locator('.deck-card[data-top="true"]')
     top.get_by_test_id("text-answer-input").fill("something else")
     top.get_by_test_id("text-answer-input").press("Enter")
     expect(top.get_by_test_id("judge-verdict")).to_have_attribute("data-verdict", "incorrect")
-    top.get_by_role("button", name="I was right").click()
-    expect(page.get_by_text("Progress: 1 / 10")).to_be_visible()
+    top.get_by_role("button", name=re.compile("I was right")).click()
+    expect(page.get_by_text("Progress: 2 / 10")).to_be_visible()
 
-    judgements, grades = _wait_for_grades(app, before, 2, page)
-    assert [j["verdict"] for j in judgements] == ["incorrect", "incorrect"]
-    assert [g["final_rating"] for g in grades] == ["Again", "Good"]
+    judgements, grades = _wait_for_grades(app, before, 3, page)
+    assert [j["verdict"] for j in judgements] == ["incorrect"] * 3
+    assert [g["final_rating"] for g in grades] == ["Again", "Good", "Good"]
     assert [g["judgement_id"] for g in grades] == [j["judgement_id"] for j in judgements]
+    joined = {j["judgement_id"]: j for j in read_judgements(app.config["JUDGE_LOG_PATH"])}
+    assert [joined[g["judgement_id"]]["overridden"] for g in grades] == [False, True, True]
 
     with app.app_context():
         modes = {m.review_id: m.mode for m in ReviewMode.query.all()}
         reviews = Review.query.filter(Review.card_id.in_(default_deck)).all()
-        assert sorted(r.rating for r in reviews) == ["Again", "Good"]
+        assert sorted(r.rating for r in reviews) == ["Again", "Good", "Good"]
         assert all(modes.get(r.id) == "text" for r in reviews)
 
 
@@ -132,8 +148,10 @@ def test_empty_answer_just_reveals(authenticated_page: Page, default_deck: list[
     top.get_by_test_id("text-answer-input").press("Enter")
 
     expect(top.get_by_test_id("judge-verdict")).to_have_attribute("data-verdict", "skipped")
-    expect(top.get_by_role("button", name="I was right")).to_be_hidden()
-    top.get_by_role("button", name="Continue").click()
+    expect(top.get_by_role("button", name=re.compile("I was right"))).to_have_count(0)
+    page.keyboard.press("r")  # no override without a verdict
+    expect(top.get_by_test_id("judge-verdict")).to_be_visible()
+    page.keyboard.press("Enter")
     expect(page.get_by_text("Progress: 0 / 10")).to_be_visible()
     expect(page.locator('.deck-card[data-top="true"]').get_by_test_id("text-answer-input")).to_be_focused()
 
@@ -165,3 +183,26 @@ def test_judge_down_falls_back_to_grade_buttons(authenticated_page: Page, defaul
     expect(top.get_by_role("button", name="Good")).to_be_visible()
     page.keyboard.press("3")
     expect(page.get_by_text("Progress: 1 / 10")).to_be_visible()
+
+
+def test_wrong_verdict_buttons_are_big_on_mobile(authenticated_page: Page, default_deck: list[int]):
+    page = authenticated_page
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto("/practice/start?text=1")
+    top = page.locator('.deck-card[data-top="true"]')
+    top.get_by_test_id("text-answer-input").fill("wrong answer")
+    top.get_by_test_id("text-answer-input").press("Enter")
+    expect(top.get_by_test_id("judge-verdict")).to_have_attribute("data-verdict", "incorrect")
+
+    card = top.bounding_box()
+    cont = top.get_by_role("button", name=re.compile("Continue")).bounding_box()
+    right = top.get_by_role("button", name=re.compile("I was right")).bounding_box()
+    for box in (cont, right):
+        assert box["height"] >= 44
+        assert box["x"] >= card["x"] and box["x"] + box["width"] <= card["x"] + card["width"]
+    # Side by side, equal size.
+    assert abs(cont["y"] - right["y"]) < 1
+    assert abs(cont["width"] - right["width"]) < 1
+    assert abs(cont["height"] - right["height"]) < 1
+    # Key hints are hidden on phones, like the grade buttons'.
+    expect(top.locator(".text-result .kbdhint").first).to_be_hidden()

@@ -71,8 +71,8 @@ def read_judgements(path=None):
     e.g. the session was abandoned), ``agrees``: whether that grade points the
     same way as the verdict (a passing grade for "correct", Again for
     "incorrect"), and ``overridden``: whether the final grade differs from the
-    one the verdict gave (the learner clicked "I was right"). Both are ``None`` when there is nothing to
-    compare.
+    one the verdict gave (the learner chose "I was right"). Both are ``None``
+    when there is nothing to compare.
     """
     events = read_events(path)
     grades = {e['judgement_id']: e for e in events if e.get('event') == 'grade' and e.get('judgement_id')}

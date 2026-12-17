@@ -154,17 +154,23 @@
             <template x-if="autoGraded(card)">
               <div class="face-actions" data-testid="text-result-actions">
                 <template x-if="card.judgement.verdict !== 'correct'">
-                  <div class="text-result">
+                  <div class="grade-row text-result">
                     <button type="button" @click.stop="continueText()"
-                            class="show-answer-btn bg-gray-700 hover:bg-gray-800 dark:bg-gray-600 dark:hover:bg-gray-500 text-white font-medium px-6 py-2.5 rounded-md transition-colors">
-                      Continue
+                            class="grade-btn text-result-btn bg-gray-700 hover:bg-gray-800 dark:bg-gray-600 dark:hover:bg-gray-500">
+                      <span>Continue</span><span class="kbdhint">Enter</span>
                     </button>
-                    <button type="button" class="text-override" @click.stop="overrideText()"
-                            x-show="!card.judgement.skipped">I was right</button>
+                    <template x-if="!card.judgement.skipped">
+                      <button type="button" @click.stop="overrideText()"
+                              class="grade-btn text-result-btn text-override">
+                        <span>I was right</span><span class="kbdhint">R</span>
+                      </button>
+                    </template>
                   </div>
                 </template>
-                <p class="hint" x-show="card.judgement.verdict === 'correct'">Moving on&hellip;</p>
-                <p class="hint" x-show="card.judgement.verdict !== 'correct'"><kbd>Space</kbd> or <kbd>Enter</kbd> to continue</p>
+                <p class="hint text-hint" x-show="card.judgement.verdict === 'correct'">Moving on&hellip;</p>
+                <p class="hint" x-show="card.judgement.verdict !== 'correct'">
+                  <kbd>Enter</kbd> or <kbd>Space</kbd> to continue (counts as Again)<span x-show="!card.judgement.skipped"> &middot; <kbd>R</kbd> if you were right</span>
+                </p>
               </div>
             </template>
             <div class="face-actions" x-show="!autoGraded(card)">
@@ -391,6 +397,9 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
     async submitTyped() {
       const card = this.currentCard;
       if (!card || !this.isText(card) || card.judging || card.answered) return;
+      // Leave the answer box: it is about to be hidden, and keys typed there
+      // never reach the shortcuts.
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       if (!card.typed.trim()) {
         card.judgement = { skipped: true, suggested: TEXT_WRONG_RATING };
         card.answered = true;
@@ -872,13 +881,20 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
         }
       }
 
-      // Text mode, once judged: the verdict grades the card. Space/Enter
-      // continues after a wrong answer (a correct one moves on by itself); no
-      // flipping back or grade keys. Flag and edit still work.
+      // Text mode, once judged: the verdict grades the card. Enter/Space
+      // continues after a wrong answer and R says "I was right" (a correct one
+      // moves on by itself); no flipping back or grade keys. Flag and edit
+      // still work. Typing in the answer box never gets here (see above).
       if (this.autoGraded(top)) {
         if (key === ' ' || key === 'Space' || key === 'Spacebar' || key === 'Enter') {
           e.preventDefault();
           this.continueText();
+          return;
+        }
+        // R: "I was right" (not Cmd/Ctrl+R, which reloads the page).
+        if ((key === 'r' || key === 'R' || key === 'KeyR') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+          e.preventDefault();
+          this.overrideText();
           return;
         }
         if (!['f', 'KeyF', 'e', 'KeyE'].includes(key)) return;
@@ -1143,11 +1159,17 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
   .dark .verdict[data-verdict="correct"] .verdict-badge { background: rgb(20 83 45); color: rgb(187 247 208); }
   .dark .verdict[data-verdict="incorrect"] { border-color: rgb(127 29 29); background: rgb(69 10 10); }
   .dark .verdict[data-verdict="incorrect"] .verdict-badge { background: rgb(127 29 29); color: rgb(254 202 202); }
-  .text-result { display: flex; flex-direction: column; align-items: center; gap: .35rem; }
-  .text-override { font-size: .8rem; color: rgb(115 115 115); text-decoration: underline; text-underline-offset: 2px; padding: .25rem .5rem; }
-  .text-override:hover { color: rgb(38 38 38); }
-  .dark .text-override { color: rgb(163 163 163); }
-  .dark .text-override:hover { color: rgb(229 229 229); }
+  /* After a wrong verdict: Continue + "I was right", same size as grade buttons,
+     with comfortable tap targets on phones. */
+  .text-result-btn { min-height: 2.75rem; border: 1px solid transparent; }
+  .grade-btn.text-override {
+    color: rgb(38 38 38); background: #fff; border: 1px solid rgb(163 163 163);
+  }
+  .grade-btn.text-override:hover { background: rgb(245 245 245); border-color: rgb(82 82 82); }
+  .grade-btn.text-override .kbdhint { background: rgba(0, 0, 0, .07); }
+  .dark .grade-btn.text-override { color: rgb(229 229 229); background: transparent; border-color: rgb(115 115 115); }
+  .dark .grade-btn.text-override:hover { background: rgb(38 38 38); border-color: rgb(163 163 163); }
+  .dark .grade-btn.text-override .kbdhint { background: rgba(255, 255, 255, .12); }
   /* Unlike other hints, these stay on phones: they're the only cue. */
   @media (max-width: 640px) { .text-hint { display: block; } }
 

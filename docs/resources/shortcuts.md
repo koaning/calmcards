@@ -47,7 +47,8 @@ With **Type your answers** on (see [Text mode](/docs/text-mode)), each card asks
 | Action | Keys |
 | ------ | ---- |
 | Check your answer (empty: just show it) | `Enter` |
-| Continue after a wrong answer (counts as Again) | `Space` or `Enter` |
+| Continue after a wrong answer (counts as Again) | `Enter` or `Space` |
+| I was right: override a wrong verdict (counts as Good) | `R` |
 | Leave the answer box | `Escape` |
 
 A correct answer counts as **Good** and moves on by itself. If the judge can't be reached, the usual `1`–`4` grades apply.

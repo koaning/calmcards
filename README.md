@@ -103,8 +103,8 @@ a judge model check it: tick **Type your answers** on the practice page. The
 judge is [JEV](https://arxiv.org/abs/2609.26550) from TypeSafe, a cheap,
 decision-only model (a verdict plus its probability, no rationale). The
 verdict grades the card: correct counts as Good and moves on by itself, wrong
-shows the real answer and counts as Again (an "I was right" button overrides
-the judge).
+shows the real answer and counts as Again (an "I was right" button, or `R`,
+overrides the judge).
 
 This is the only feature that calls an external service, so it is off by
 default and the checkbox only appears once it is configured. Add to `.env`:
