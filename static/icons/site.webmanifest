@@ -3,7 +3,7 @@
   "short_name": "CalmCards",
   "icons": [
     {
-      "src": "/static/icons/icon-black.svg",
+      "src": "/static/icons/favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml"
     },
