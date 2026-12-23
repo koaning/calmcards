@@ -36,7 +36,7 @@ The issued key is saved locally. Ratings and flag changes are queued on disk fir
 
 ## Desktop demo
 
-To try the LÖVE client on a desktop against a disposable local mock server with sample cards:
+For a native desktop window instead, see the [Desktop app](/docs/desktop). To try the LÖVE client on a desktop against a disposable local mock server with sample cards:
 
 <terminal title="Desktop demo">
 make love-demo

@@ -15,6 +15,8 @@ priv const BUTTON_HOVER: u32 = 0x313a47
 priv const SELECTED: u32 = 0x2b3a52
 priv const WARN_BG: u32 = 0x3a2a12
 priv const WARN_TEXT: u32 = 0xffd28a
+priv const ERROR_TEXT: u32 = 0xff8b8f
+priv const FIELD_BG: u32 = 0x12171d
 priv const FLAG: u32 = 0xf5a524
 priv const AGAIN: u32 = 0xe5484d
 priv const HARD: u32 = 0xf08c2b
@@ -51,14 +53,14 @@ priv fn button_style(mut v: ui.View<Msg>, bg: u32, hover: u32, fg: u32, selected
     })
 }
 
-priv fn plain_button(mut v: ui.View<Msg>, key: str, label: str, msg: Msg) {
+priv fn plain_button(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
     let st = button_style(mut v, BUTTON, BUTTON_HOVER, TEXT, false)
-    v.button_styled(key, label, st, msg)
+    v.button_styled(key, label, st, move msg)
 }
 
-priv fn primary_button(mut v: ui.View<Msg>, key: str, label: str, msg: Msg) {
+priv fn primary_button(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
     let st = button_style(mut v, ACCENT, ACCENT_HOVER, 0xffffff, false)
-    v.button_styled(key, label, st, msg)
+    v.button_styled(key, label, st, move msg)
 }
 
 /// The whole window for `s`.
@@ -66,7 +68,7 @@ pub fn draw_app(s: App, mut v: ui.View<Msg>) {
     let root_st = v.style(ui.Style { bg: .Some(rgb(BG)) })
     v.col("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
         match s.screen {
-            .MissingConfig => draw_missing_config(mut v)
+            .Settings => draw_settings(s, mut v)
             .Loading { label } => draw_loading(s, label, mut v)
             .TagSelect => draw_tag_select(s, mut v)
             .Front => draw_review(s, false, mut v)
@@ -90,6 +92,19 @@ priv fn draw_header(s: App, mut v: ui.View<Msg>) {
         if !s.is_demo() && is_https(s.base_url()) {
             v.text("tls", "HTTPS via Blood's unaudited TLS", text_style(mut v, 12.0, ui.FACE_REGULAR, WARN_TEXT))
         }
+        v.spacer("gap", .Fill, .Hug)
+        plain_button(mut v, "settings", "Settings (S)", Msg.OpenSettings)
+    }
+    draw_banner(s, mut v)
+}
+
+priv fn draw_banner(s: App, mut v: ui.View<Msg>) {
+    let .Some(message) = s.banner else { return }
+    let warn_st = v.style(ui.Style { bg: .Some(rgb(WARN_BG)) })
+    v.row("banner", ui.Box { w: .Fill, gap: 10.0, align: .Center, pad: ui.Insets.xy(20.0, 8.0), style: warn_st }) { mut v =>
+        v.text("message", message, text_style(mut v, 13.0, ui.FACE_MEDIUM, WARN_TEXT))
+        v.spacer("gap", .Fill, .Hug)
+        plain_button(mut v, "dismiss", "Dismiss", Msg.DismissBanner)
     }
 }
 
@@ -100,12 +115,90 @@ priv fn draw_centered_message(mut v: ui.View<Msg>, title: str, body: str) {
     }
 }
 
-priv fn draw_missing_config(mut v: ui.View<Msg>) {
-    v.key(.Escape, ui.Mods {}, Msg.Quit)
-    v.col("missing", ui.Box { w: .Fill, h: .Fill, gap: 14.0, align: .Center, justify: .Center, pad: ui.Insets.all(32.0) }) { mut v =>
-        draw_centered_message(mut v, "No CalmCards server configured", "Set CALMCARDS_URL (and CALMCARDS_API_KEY) in the environment or in .env, then run make blood.")
-        v.text_box("demo", "Or try it without a server: make blood-demo", .Fill, .Hug, centered_text_style(mut v, 15.0, ui.FACE_MEDIUM, ACCENT))
-        v.row("actions", ui.Box { w: .Hug, gap: 10.0 }) { mut v => plain_button(mut v, "quit", "Quit (Esc)", Msg.Quit) }
+priv fn field_label(mut v: ui.View<Msg>, key: str, text: str) {
+    v.text(key, text, text_style(mut v, 13.0, ui.FACE_SEMIBOLD, MUTED))
+}
+
+/// An empty field paints its label as a placeholder in the field's text colour, so empty
+/// fields get the muted colour.
+priv fn field_spec(mut v: ui.View<Msg>, w: ui.Sizing, empty: bool) -> ui.FieldSpec {
+    let st = v.style(ui.Style {
+        bg: .Some(rgb(FIELD_BG)), color: .Some(rgb(if empty { MUTED } else { TEXT })), border_w: 1.0, border: .Some(rgb(CARD_BORDER))
+        radius: 8.0, pad: ui.Insets.xy(12.0, 8.0), font: ui.Font.sized(15.0, ui.FACE_REGULAR)
+    })
+    ui.FieldSpec { w, h: .Fixed { pt: 40.0 }, style: st }
+}
+
+/// `key` as dots, keeping its last four characters so you can tell keys apart.
+pub fn masked_key(key: str) -> str {
+    let out = ""
+    let n = key.len()
+    let shown: u64 = if n > 8 { 4 } else { 0 }
+    for _ in 0..std.num.min(n - shown, 20) { out.push("•") }
+    if shown > 0 { out.push(key[n - shown..n].clone()) }
+    out
+}
+
+priv fn draw_settings(s: App, mut v: ui.View<Msg>) {
+    v.key(.Enter, ui.Mods {}, Msg.SaveSettings)
+    v.key(.Escape, ui.Mods {}, Msg.CancelSettings)
+    let first_run = s.settings_back is .None
+    v.col("settings", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(32.0) }) { mut v =>
+        let panel_st = v.style(ui.Style {
+            bg: .Some(rgb(CARD)), border_w: 1.0, border: .Some(rgb(CARD_BORDER)), radius: 14.0
+            shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.35
+        })
+        v.col("form", ui.Box { w: .Fixed { pt: 520.0 }, gap: 10.0, pad: ui.Insets.all(28.0), style: panel_st }) { mut v =>
+            v.text("title", if first_run { "Connect to CalmCards" } else { "Settings" }, text_style(mut v, 22.0, ui.FACE_BOLD, TEXT))
+            v.text_box("intro", "Review your due cards from the desktop. Create an API key on your server's Profile page and paste it below.", .Fill, .Hug, text_style(mut v, 14.0, ui.FACE_REGULAR, MUTED))
+            v.spacer("gap-top", .Fill, .Fixed { pt: 6.0 })
+
+            field_label(mut v, "url-label", "Server URL")
+            let url_spec = field_spec(mut v, .Fill, s.form_url.is_empty())
+            v.field("url", "https://cards.example.com", s.form_url, url_spec) { move value => Msg.SetUrl { value: move value } }
+            if is_https(s.form_url) {
+                v.text_box("tls", "HTTPS goes through Blood's pre-alpha, unaudited TLS.", .Fill, .Hug, text_style(mut v, 12.0, ui.FACE_REGULAR, WARN_TEXT))
+            }
+
+            v.spacer("gap-key", .Fill, .Fixed { pt: 4.0 })
+            field_label(mut v, "key-label", "API key")
+            v.row("key-row", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                if s.key_masked {
+                    let mask_st = v.style(ui.Style {
+                        bg: .Some(rgb(FIELD_BG)), hover_bg: .Some(rgb(BUTTON)), color: .Some(rgb(TEXT)), border_w: 1.0
+                        border: .Some(rgb(CARD_BORDER)), radius: 8.0, pad: ui.Insets.xy(12.0, 10.0)
+                        font: ui.Font.sized(15.0, ui.FACE_REGULAR)
+                    })
+                    v.button_box("masked", masked_key(s.form_key), .Fill, .Hug, mask_st, Msg.ToggleKeyMask)
+                    plain_button(mut v, "show", "Show", Msg.ToggleKeyMask)
+                } else {
+                    let key_spec = field_spec(mut v, .Fill, s.form_key.is_empty())
+                    v.field("key", "Paste your API key", s.form_key, key_spec) { move value => Msg.SetKey { value: move value } }
+                    if !s.form_key.is_empty() { plain_button(mut v, "hide", "Hide", Msg.ToggleKeyMask) }
+                }
+            }
+            v.text_box("key-hint", "Leave it empty for a server that needs no key.", .Fill, .Hug, text_style(mut v, 12.0, ui.FACE_REGULAR, MUTED))
+
+            if s.form_error is .Some(problem) {
+                v.text_box("error", problem, .Fill, .Hug, text_style(mut v, 13.0, ui.FACE_MEDIUM, ERROR_TEXT))
+            }
+            if s.source == .Environment {
+                v.text_box("env", "CALMCARDS_URL is set, so it is used instead of these settings when the app starts.", .Fill, .Hug, text_style(mut v, 12.0, ui.FACE_REGULAR, WARN_TEXT))
+            }
+
+            v.spacer("gap-actions", .Fill, .Fixed { pt: 8.0 })
+            v.row("actions", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                primary_button(mut v, "save", "Save and connect (Enter)", Msg.SaveSettings)
+                plain_button(mut v, "cancel", if first_run { "Quit (Esc)" } else { "Cancel (Esc)" }, Msg.CancelSettings)
+            }
+            if !s.settings_file.is_empty() {
+                v.text_box("file", "Saved to ${s.settings_file}", .Fill, .Hug, text_style(mut v, 12.0, ui.FACE_REGULAR, MUTED))
+            }
+        }
+        if first_run {
+            v.spacer("gap-demo", .Fill, .Fixed { pt: 14.0 })
+            v.text_box("demo", "No server yet? Try it with sample cards: make blood-demo", .Fill, .Hug, centered_text_style(mut v, 13.0, ui.FACE_MEDIUM, ACCENT))
+        }
     }
 }
 
@@ -123,6 +216,7 @@ priv fn draw_tag_select(s: App, mut v: ui.View<Msg>) {
     v.key(.Enter, ui.Mods {}, Msg.OpenSelected)
     v.key(.Space, ui.Mods {}, Msg.OpenSelected)
     v.key(key_char('r'), ui.Mods {}, Msg.RefreshTags)
+    v.key(key_char('s'), ui.Mods {}, Msg.OpenSettings)
     v.key(.Escape, ui.Mods {}, Msg.Quit)
     draw_header(s, mut v)
     v.scroll("decks", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -149,7 +243,7 @@ priv fn draw_tag_select(s: App, mut v: ui.View<Msg>) {
         }
     }
     draw_footer(mut v) { mut v =>
-        v.text("hint", "↑/↓ choose · Enter open · R refresh · Esc quit", text_style(mut v, 13.0, ui.FACE_REGULAR, MUTED))
+        v.text("hint", "↑/↓ choose · Enter open · R refresh · S settings · Esc quit", text_style(mut v, 13.0, ui.FACE_REGULAR, MUTED))
         v.spacer("gap", .Fill, .Hug)
         plain_button(mut v, "refresh", "Refresh (R)", Msg.RefreshTags)
         plain_button(mut v, "quit", "Quit (Esc)", Msg.Quit)
@@ -214,14 +308,7 @@ priv fn draw_review(s: App, back: bool, mut v: ui.View<Msg>) {
         v.button_styled("flag", if card.flagged { "⚑ Flagged (F)" } else { "⚐ Flag (F)" }, flag_st, Msg.ToggleFlag)
     }
 
-    if s.banner is .Some(message) {
-        let warn_st = v.style(ui.Style { bg: .Some(rgb(WARN_BG)) })
-        v.row("banner", ui.Box { w: .Fill, gap: 10.0, align: .Center, pad: ui.Insets.xy(20.0, 8.0), style: warn_st }) { mut v =>
-            v.text("message", message, text_style(mut v, 13.0, ui.FACE_MEDIUM, WARN_TEXT))
-            v.spacer("gap", .Fill, .Hug)
-            plain_button(mut v, "dismiss", "Dismiss", Msg.DismissBanner)
-        }
-    }
+    draw_banner(s, mut v)
 
     // The card sheet scrolls when a tall image and long text do not fit.
     let vw = v.width()
@@ -356,6 +443,7 @@ priv fn draw_done(s: App, mut v: ui.View<Msg>) {
     v.key(.Enter, ui.Mods {}, Msg.BackToTags)
     v.key(.Space, ui.Mods {}, Msg.BackToTags)
     v.key(key_char('r'), ui.Mods {}, Msg.BackToTags)
+    v.key(key_char('s'), ui.Mods {}, Msg.OpenSettings)
     v.key(.Escape, ui.Mods {}, Msg.Quit)
     draw_header(s, mut v)
     v.col("done", ui.Box { w: .Fill, h: .Fill, gap: 14.0, align: .Center, justify: .Center, pad: ui.Insets.all(32.0) }) { mut v =>
@@ -373,6 +461,7 @@ priv fn draw_error(s: App, message: str, mut v: ui.View<Msg>) {
     v.key(.Enter, ui.Mods {}, Msg.Retry)
     v.key(.Space, ui.Mods {}, Msg.Retry)
     v.key(.Escape, ui.Mods {}, Msg.Quit)
+    v.key(key_char('s'), ui.Mods {}, Msg.OpenSettings)
     if s.tags_loaded {
         v.key(.Backspace, ui.Mods {}, Msg.BackToTags)
         v.key(key_char('r'), ui.Mods {}, Msg.BackToTags)
@@ -383,6 +472,7 @@ priv fn draw_error(s: App, message: str, mut v: ui.View<Msg>) {
         v.row("actions", ui.Box { w: .Hug, gap: 10.0 }) { mut v =>
             primary_button(mut v, "retry", "Retry (Enter)", Msg.Retry)
             if s.tags_loaded { plain_button(mut v, "decks", "Back to tags (R)", Msg.BackToTags) }
+            plain_button(mut v, "settings", "Settings (S)", Msg.OpenSettings)
             plain_button(mut v, "quit", "Quit (Esc)", Msg.Quit)
         }
     }

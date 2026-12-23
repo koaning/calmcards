@@ -3,6 +3,15 @@ namespace calmcards_blood
 priv const H1: str = "1111111111111111111111111111111111111111111111111111111111111111"
 priv const H2: str = "2222222222222222222222222222222222222222222222222222222222222222"
 
+/// `App.start_from` with the source a test config implies and no settings file.
+fn start_app(move cfg: Option<Config>) -> App {
+    let source = match cfg {
+        .Some(c) => if c.is_demo { ConfigSource.Demo } else { ConfigSource.Environment }
+        .None => ConfigSource.Nothing
+    }
+    App.start_from(move cfg, source, "")
+}
+
 fn demo_config() -> Config { Config { base_url: "http://127.0.0.1:18082", is_demo: true } }
 
 fn demo_due() -> DueResponse {
@@ -24,7 +33,7 @@ fn demo_due() -> DueResponse {
 
 /// Tags loaded, then the demo deck opened.
 fn reviewing() -> App {
-    let s = App.start(.Some(demo_config()))
+    let s = start_app(.Some(demo_config()))
     s.apply(.TagsLoaded { gen: s.gen, result: .Ok(["demo", "images"]) })
     s.load_deck("demo")
     s.apply(.DueLoaded { gen: s.gen, result: .Ok(demo_due()) })
@@ -58,8 +67,8 @@ fn renders_clean(s: App) -> bool {
 }
 
 test "every screen lays out and encodes cleanly" {
-    assert renders_clean(App.start(.None))
-    let loading = App.start(.Some(demo_config()))
+    assert renders_clean(start_app(.None))
+    let loading = start_app(.Some(demo_config()))
     assert loading.screen == .Loading { label: "Loading tags…" }
     assert renders_clean(loading)
     let s = reviewing()
@@ -74,9 +83,9 @@ test "every screen lays out and encodes cleanly" {
     assert renders_clean(s)
 }
 
-test "the missing-config screen tells how to configure" {
-    let s = App.start(.None)
-    assert s.screen == .MissingConfig && s.outbox.is_empty()
+test "without a server the app lands on settings" {
+    let s = start_app(.None)
+    assert s.screen == .Settings && s.outbox.is_empty() && s.settings_back is .None
 }
 
 test "images show as placeholders, then pixels, then a chip on failure" {
@@ -121,7 +130,7 @@ test "back side shows the back image, front images only on the front" {
 }
 
 test "keys and buttons walk a whole review" {
-    let s = App.start(.Some(demo_config()))
+    let s = start_app(.Some(demo_config()))
     assert s.outbox.len() == 1 && s.outbox[0] == .FetchTags { gen: 1 }
     s.outbox.clear()
     s.apply(.TagsLoaded { gen: s.gen, result: .Ok(["demo", "images"]) })
@@ -198,7 +207,7 @@ test "keys and buttons walk a whole review" {
 }
 
 test "errors offer retry and the way back to the tags" {
-    let s = App.start(.Some(demo_config()))
+    let s = start_app(.Some(demo_config()))
     s.apply(.TagsLoaded { gen: s.gen, result: .Err(.Unauthorized) })
     assert s.screen == .Error { message: ApiError.Unauthorized.message() }
     s.outbox.clear()
@@ -239,11 +248,91 @@ test "only the current and next card's images stay on the GPU" {
 }
 
 test "the shell polls the network only while requests are in flight" {
-    let s = App.start(.Some(demo_config()))
+    let s = start_app(.Some(demo_config()))
     assert !needs_net_poll(s)
     s.in_flight_net = 1
     assert needs_net_poll(s)
     let sh = ui.app.Shell.new<Win, Msg>()
     shell(s, mut sh)
     assert sh.len() == 1
+}
+
+test "the settings screen lays out cleanly, first run and later" {
+    let first = start_app(.None)
+    assert renders_clean(first)
+    first.form_url = "https://cards.example"
+    first.form_error = .Some("The URL needs a host name.")
+    assert renders_clean(first)
+    let s = reviewing()
+    s.screen = .TagSelect
+    s.open_settings()
+    assert s.screen == .Settings && s.settings_back == .Some(.TagSelect)
+    assert renders_clean(s)
+}
+
+test "typing a server and key on the landing screen connects and saves" {
+    let s = App.start_from(.None, .Nothing, "/home/ada/.config/calmcards/desktop.json")
+    let w = ui.Scene.open<Msg>(256, 960.0, 760.0)
+    let sh = ui.Window.headless(.Dark)
+    redraw(mut w, mut sh, s)
+
+    // Enter with an empty form explains what is missing and stays put.
+    w.input_with(mut s, .Key { key: .Enter }, draw_app, on)
+    assert s.screen == .Settings && s.form_error == .Some("Enter your CalmCards server URL.") && s.outbox.is_empty()
+
+    // Type the URL and the key into the two fields.
+    redraw(mut w, mut sh, s)
+    w.input_with(mut s, .Focus { id: settings_url_id() }, draw_app, on)
+    assert w.edit_field_with(mut s, settings_url_id(), ui.FieldChange {
+        operation: .Type, text: "http://127.0.0.1:5000/", selection: ui.FieldSelection { anchor: 0, caret: 0 }
+    }, draw_app, on)
+    assert s.form_url == "http://127.0.0.1:5000/" && s.form_error is .None
+    redraw(mut w, mut sh, s)
+    w.input_with(mut s, .Focus { id: settings_key_id() }, draw_app, on)
+    assert w.edit_field_with(mut s, settings_key_id(), ui.FieldChange {
+        operation: .Type, text: "rc_secret", selection: ui.FieldSelection { anchor: 0, caret: 0 }
+    }, draw_app, on)
+    assert s.form_key == "rc_secret"
+
+    // Clicking Save switches the worker over, asks for a save, and loads the tags.
+    redraw(mut w, mut sh, s)
+    w.input_with(mut s, .Activate { id: ui.key("root").child("settings").child("form").child("actions").child("save") }, draw_app, on)
+    let want = Config { base_url: "http://127.0.0.1:5000", api_key: .Some("rc_secret") }
+    assert s.outbox.len() == 2 && s.outbox[0] == .Configure { cfg: want } && s.outbox[1] == .FetchTags { gen: s.gen }
+    assert s.save_request == .Some(SavedSettings { url: "http://127.0.0.1:5000", api_key: "rc_secret" })
+    assert s.screen == .Loading { label: "Loading tags…" } && s.source == .Saved
+    w.close()
+}
+
+test "settings open from the deck list with S, mask the key, and cancel back" {
+    let s = App.start_from(.Some(Config { base_url: "https://cards.example", api_key: .Some("rc_0123456789abcd") }), .Saved, "")
+    s.apply(.TagsLoaded { gen: s.gen, result: .Ok(["demo"]) })
+    s.outbox.clear()
+    let w = ui.Scene.open<Msg>(256, 960.0, 760.0)
+    let sh = ui.Window.headless(.Dark)
+    redraw(mut w, mut sh, s)
+    w.input_with(mut s, .Key { key: .Char { ch: 's' } }, draw_app, on)
+    assert s.screen == .Settings && s.form_url == "https://cards.example" && s.form_key == "rc_0123456789abcd"
+    assert s.key_masked
+    redraw(mut w, mut sh, s)
+    assert w.rect_of(ui.key("root").child("settings").child("form").child("key-row").child("masked")) is .Some(_)
+    assert w.rect_of(settings_key_id()) is .None
+    w.input_with(mut s, .Activate { id: ui.key("root").child("settings").child("form").child("key-row").child("show") }, draw_app, on)
+    assert !s.key_masked
+    redraw(mut w, mut sh, s)
+    assert w.rect_of(settings_key_id()) is .Some(_)
+    w.input_with(mut s, .Key { key: .Escape }, draw_app, on)
+    assert s.screen == .TagSelect && s.outbox.is_empty() && s.save_request is .None
+    w.close()
+}
+
+test "a 401 offers settings" {
+    let s = start_app(.Some(Config { base_url: "https://cards.example" }))
+    s.apply(.TagsLoaded { gen: s.gen, result: .Err(.Unauthorized) })
+    let w = ui.Scene.open<Msg>(256, 960.0, 760.0)
+    let sh = ui.Window.headless(.Dark)
+    redraw(mut w, mut sh, s)
+    w.input_with(mut s, .Activate { id: ui.key("root").child("error").child("actions").child("settings") }, draw_app, on)
+    assert s.screen == .Settings && s.settings_back is .Some(.Error { .. })
+    w.close()
 }

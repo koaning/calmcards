@@ -28,7 +28,7 @@ class Section:
 # nav taxonomy lives; per-page display text lives in the .md itself.
 SECTIONS_STRUCTURE: tuple[tuple[str, tuple[str, ...]], ...] = (
     ('Writing cards', ('formatting', 'widgets', 'math', 'chords', 'maps', 'custom-html')),
-    ('Library & integrations', ('import-export', 'cli', 'api', 'handheld')),
+    ('Library & integrations', ('import-export', 'cli', 'api', 'desktop', 'handheld')),
     ('Hosting', ('self-host', 'text-mode')),
     ('Reference', ('shortcuts',)),
 )

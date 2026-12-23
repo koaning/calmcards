@@ -2,6 +2,10 @@
 
 A spaced repetition flashcard application built with Flask.
 
+Review in the browser, over SSH (`calmcards review`), on a
+[handheld](#handheld-client), or in the experimental native
+[desktop app](#desktop-app-experimental) for macOS, Windows and Linux.
+
 ## Local Development
 
 The `Makefile` takes care of local development setup. See `AGENTS.md` for development guidelines.
@@ -179,17 +183,21 @@ A self-contained demo with three sample cards needs no server at all:
 make love-demo
 ```
 
-### Blood desktop client (experimental)
+## Desktop app (experimental)
 
-[`clients/blood`](clients/blood) is a native desktop review client written in
-[Blood](https://github.com/anomalyco/blood): pick a tag, flip cards (with
+Besides the web app, CalmCards has a native desktop app for reviewing:
+[`clients/blood`](clients/blood), written in
+[Blood](https://github.com/anomalyco/blood). Pick a tag, flip cards (with
 **bold** text and card images), rate them and flag them, all from the keyboard.
-It needs Blood 0.0.19+ and Clang 16+; try it against the same sample cards with:
+It needs Blood 0.0.19+ and Clang 16+.
 
 ```bash
-make blood-demo
+make blood         # first start asks for your server URL and API key
+make blood-demo    # or try it against sample cards, no server needed
 ```
 
-`make blood` runs it against `CALMCARDS_URL`. Blood's TLS is pre-alpha and
-unaudited, so don't rely on it for production HTTPS. See the
-[client guide](clients/blood/README.md) for platform requirements and keys.
+The first start shows a small settings screen: enter your server URL and an API
+key from your profile page, press Enter, and the app remembers them; press `S`
+later to change them. Blood's TLS is pre-alpha and unaudited, so don't rely on
+it for production HTTPS. See the [desktop app guide](clients/blood/README.md)
+for platform requirements, keys and where settings are stored.

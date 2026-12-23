@@ -10,6 +10,8 @@ pub enum NetReq {
     RateCard { card_uuid: str, rating: Rating }
     SetFlag { card_uuid: str, flagged: bool }
     FetchImage { hash: str }
+    /// Switches the server (and key) for every later request; answers nothing.
+    Configure { cfg: Config }
     Shutdown
 }
 
@@ -31,7 +33,7 @@ priv fn err_text(move r: Result<(), ApiError>) -> Option<str> {
     }
 }
 
-/// Runs one request; `.None` for `Shutdown`.
+/// Runs one request; `.None` for `Shutdown` and `Configure` (see `run_worker`).
 pub fn handle_request(cfg: Config, move req: NetReq) -> Option<NetEvent> needs { http.Client } {
     match move req {
         .FetchTags { gen } => .Some(.TagsLoaded { gen, result: try fetch_tags(cfg) })
@@ -51,14 +53,20 @@ pub fn handle_request(cfg: Config, move req: NetReq) -> Option<NetEvent> needs {
                 .Err(e) => .Some(.ImageFailed { hash, detail: e.message() })
             }
         }
+        .Configure { .. } => .None
         .Shutdown => .None
     }
 }
 
 /// Serves `requests` until `Shutdown` or until the channel closes, posting results to `events`.
-pub fn run_worker(cfg: Config, requests: std.sync.Channel<NetReq>, events: std.sync.Channel<NetEvent>) needs { http.Client } {
+pub fn run_worker(start: Config, requests: std.sync.Channel<NetReq>, events: std.sync.Channel<NetEvent>) needs { http.Client } {
+    let cfg = start.clone()
     loop {
         let req = requests.recv() catch { std.sync.ChannelClosed { .. } => break }
+        if req is .Configure { cfg: next } {
+            cfg = next.clone()
+            continue
+        }
         let .Some(ev) = handle_request(cfg, move req) else { break }
         if events.send(move ev) is .Err(_) { break }
     }

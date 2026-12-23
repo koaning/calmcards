@@ -6,7 +6,8 @@ namespace calmcards_blood
 
 @derive(Eq, Show)
 pub enum Screen {
-    MissingConfig
+    /// Server URL and API key. The landing screen until a server is configured.
+    Settings
     Loading { label: str }
     TagSelect
     Front
@@ -23,7 +24,7 @@ pub enum ImageEntry {
     Failed
 }
 
-@derive(Eq, Show, Copy)
+@derive(Eq, Show)
 pub enum Msg {
     /// The 30 ms wake while requests are in flight; the turn it causes drains `NetEvent`s.
     PollNet
@@ -43,11 +44,31 @@ pub enum Msg {
     CheckAgain
     Retry
     DismissBanner
+    OpenSettings
+    SetUrl { value: str }
+    SetKey { value: str }
+    ToggleKeyMask
+    SaveSettings
+    CancelSettings
 }
 
 pub struct App {
     pub cfg: Option<Config> = .None
-    pub screen: Screen = .MissingConfig
+    /// Where `cfg` came from; settings explain that the environment wins on the next start.
+    pub source: ConfigSource = .Nothing
+    pub screen: Screen = .Settings
+    /// The settings form as typed, and what it last refused.
+    pub form_url: str = ""
+    pub form_key: str = ""
+    pub form_error: Option<str> = .None
+    /// Whether the API key shows as dots (it does once one is saved, until "Show").
+    pub key_masked: bool = false
+    /// Where Cancel on the settings screen returns to; `.None` on first start.
+    pub settings_back: Option<Screen> = .None
+    /// Where settings are saved (shown on the form; empty when there is no config directory).
+    pub settings_file: str = ""
+    /// Settings to write to `settings_file`, picked up by `main` (the app itself does no I/O).
+    pub save_request: Option<SavedSettings> = .None
     pub tags: Vec<str> = []
     pub tags_loaded: bool = false
     /// 0 is "All due cards", `i + 1` is `tags[i]`.
@@ -72,14 +93,63 @@ pub struct App {
     pub in_flight_net: u64 = 0
 }
 
-/// A fresh session: tags loading when configured, else the missing-config screen.
-pub fn App.start(move cfg: Option<Config>) -> App {
-    let s = App { cfg: move cfg }
+/// A fresh session: tags loading when configured, else the settings screen. Records where the
+/// configuration came from and where settings are saved.
+pub fn App.start_from(move cfg: Option<Config>, source: ConfigSource, settings_file: str) -> App {
+    let s = App { cfg: move cfg, source, settings_file: settings_file.clone() }
     if s.cfg is .Some(c) {
         s.active_tag = c.tags.clone()
         s.load_tags()
+    } else {
+        s.open_settings()
     }
     s
+}
+
+/// Shows the settings form filled with the current server and key.
+pub fn App.open_settings(mut s: App) {
+    s.form_url = s.base_url()
+    s.form_key = match s.cfg {
+        .Some(c) => c.api_key.clone() ?? ""
+        .None => ""
+    }
+    // The demo server is not something to edit: start from an empty form.
+    if s.is_demo() { s.form_url = "" }
+    s.key_masked = !s.form_key.is_empty()
+    s.form_error = .None
+    s.settings_back = if s.is_configured() && s.screen != .Settings { .Some(s.screen.clone()) } else { .None }
+    s.screen = .Settings
+}
+
+/// Validates the form; on success switches the worker to the new server, asks `main` to save
+/// the settings, and reloads the tags. Returns whether it saved.
+pub fn App.save_settings_form(mut s: App) -> bool {
+    if url_problem(s.form_url) is .Some(problem) {
+        s.form_error = .Some(problem)
+        return false
+    }
+    let saved = SavedSettings { url: strip_trailing_slash(s.form_url.trim()), api_key: s.form_key.trim() }
+    let (tags, limit) = match s.cfg {
+        .Some(c) => if c.is_demo { ("", DEFAULT_LIMIT) } else { (c.tags.clone(), c.limit) }
+        .None => ("", DEFAULT_LIMIT)
+    }
+    let .Some(cfg) = config_from_settings(saved, tags, limit) else { return false }
+    s.outbox.push(.Configure { cfg: cfg.clone() })
+    s.active_tag = cfg.tags.clone()
+    s.cfg = .Some(move cfg)
+    s.source = .Saved
+    s.save_request = .Some(move saved)
+    s.form_error = .None
+    s.settings_back = .None
+    s.tags = []
+    s.tags_loaded = false
+    s.tag_cursor = 0
+    s.deck = []
+    s.pos = 0
+    s.reviewed = 0
+    s.banner = .None
+    s.load_tags()
+    true
 }
 
 pub fn App.is_configured(s: App) -> bool { s.cfg.is_some() }
@@ -273,6 +343,32 @@ pub fn update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .PollNet => {}
         .Quit => cmds.quit()
         .DismissBanner => { s.banner = .None }
+        .OpenSettings => {
+            if s.screen != .Settings {
+                s.open_settings()
+                cmds.focus(settings_url_id())
+            }
+        }
+        .SetUrl { value } => {
+            s.form_url = value.clone()
+            s.form_error = .None
+        }
+        .SetKey { value } => { s.form_key = value.clone() }
+        .ToggleKeyMask => {
+            s.key_masked = !s.key_masked
+            if !s.key_masked { cmds.focus(settings_key_id()) }
+        }
+        .SaveSettings => { if s.screen == .Settings { let _ = s.save_settings_form() } }
+        .CancelSettings => {
+            if s.screen != .Settings { return }
+            match s.settings_back.clone() {
+                .Some(back) => {
+                    s.screen = back
+                    s.settings_back = .None
+                }
+                .None => cmds.quit()
+            }
+        }
         .RefreshTags => { if s.is_configured() { s.load_tags() } }
         .CursorUp => { if s.screen == .TagSelect && s.tag_cursor > 0 { s.tag_cursor -= 1 } }
         .CursorDown => { if s.screen == .TagSelect && s.tag_cursor + 1 < s.tag_rows() { s.tag_cursor += 1 } }
@@ -297,3 +393,7 @@ pub fn update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         }
     }
 }
+
+/// The settings form's fields, for focus (they match the groups in `draw_settings`).
+pub fn settings_url_id() -> ui.Id { ui.key("root").child("settings").child("form").child("url") }
+pub fn settings_key_id() -> ui.Id { ui.key("root").child("settings").child("form").child("key-row").child("key") }

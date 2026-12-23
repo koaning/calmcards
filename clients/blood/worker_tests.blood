@@ -31,3 +31,28 @@ test "the worker answers requests in order and stops on Shutdown" {
         std.sync.Channel.release(move events)
     }
 }
+
+test "Configure switches the server and key for later requests, without an answer" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get("/api/v1/tags.json", 200, r#"{"tags": []}"#)
+        let requests = std.sync.Channel.new<NetReq>(0)
+        let events = std.sync.Channel.new<NetEvent>(0)
+        let _ = requests.send(.FetchTags { gen: 1 })
+        let _ = requests.send(.Configure { cfg: Config { base_url: "https://cards.example", api_key: .Some("rc_new") } })
+        let _ = requests.send(.FetchTags { gen: 2 })
+        let _ = requests.send(.Shutdown)
+        scope {
+            let t = fork { run_worker(Config { base_url: "http://127.0.0.1:1", is_demo: true }, requests, events) }
+            let _ = std.tasks.Task.join(move t)
+        }
+        let got: Vec<NetEvent> = []
+        let _ = events.drain(mut got)
+        assert got.len() == 2
+        let seen = http.ClientStubCtrl.requests()
+        assert seen.len() == 2
+        assert seen[0].url == "http://127.0.0.1:1/api/v1/tags.json" && seen[0].headers.get("Authorization") is .None
+        assert seen[1].url == "https://cards.example/api/v1/tags.json" && seen[1].headers.get("Authorization") == .Some("Bearer rc_new")
+        std.sync.Channel.release(move requests)
+        std.sync.Channel.release(move events)
+    }
+}

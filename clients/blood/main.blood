@@ -20,8 +20,22 @@ pub fn draw_window(_w: Win, s: App, mut v: ui.View<Msg>) { draw_app(s, mut v) }
 pub fn flush_outbox(mut s: App, requests: std.sync.Channel<NetReq>) {
     let queued = std.mem.take(mut s.outbox)
     for req in move queued {
-        if requests.send(move req) is .Ok(_) { s.in_flight_net += 1 }
+        // `Configure` gets no answer, so it does not count as in flight.
+        let answered = !(req is .Configure { .. })
+        if requests.send(move req) is .Ok(_) && answered { s.in_flight_net += 1 }
     }
+}
+
+/// Writes settings the form asked to save; a failure shows in the banner (they still apply
+/// until the app quits).
+pub fn persist_settings(mut s: App) needs { std.sys.Fs } {
+    let .Some(saved) = std.mem.take(mut s.save_request) else { return }
+    if s.settings_file.is_empty() {
+        s.banner = .Some("Settings apply until you quit: no config directory to save them in.")
+        return
+    }
+    let result = try save_settings(s.settings_file, saved)
+    if result is .Err(e) { s.banner = .Some("Settings not saved to ${s.settings_file}: ${e.kind}") }
 }
 
 priv fn release_images(mut r: ui.app.Runner<Win, Msg>, ids: [ui.ImageId]) needs { ui.WindowHost } {
@@ -32,8 +46,12 @@ priv fn release_images(mut r: ui.app.Runner<Win, Msg>, ids: [ui.ImageId]) needs 
 
 /// One loop turn's bookkeeping: fold in worker events (uploading decoded images), release
 /// textures the screen no longer needs, and pass new requests on. Returns whether `s` changed.
-pub fn pump(mut r: ui.app.Runner<Win, Msg>, mut s: App, requests: std.sync.Channel<NetReq>, events: std.sync.Channel<NetEvent>) -> bool needs { ui.WindowHost } {
+pub fn pump(mut r: ui.app.Runner<Win, Msg>, mut s: App, requests: std.sync.Channel<NetReq>, events: std.sync.Channel<NetEvent>) -> bool needs { ui.WindowHost, std.sys.Fs } {
     let changed = false
+    if s.save_request is .Some(_) {
+        persist_settings(mut s)
+        changed = true
+    }
     loop {
         let next = events.try_recv()
         let .Ok(ev) = move next else { break }
@@ -65,7 +83,7 @@ pub fn pump(mut r: ui.app.Runner<Win, Msg>, mut s: App, requests: std.sync.Chann
     changed
 }
 
-priv fn run_window(move app: App, requests: std.sync.Channel<NetReq>, events: std.sync.Channel<NetEvent>) -> u8 needs { ui.WindowHost } {
+priv fn run_window(move app: App, requests: std.sync.Channel<NetReq>, events: std.sync.Channel<NetEvent>) -> u8 needs { ui.WindowHost, std.sys.Fs } {
     let s = move app
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
@@ -88,12 +106,14 @@ pub fn main() -> u8 {
         http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true })
         ui.WindowHost
     } {
-        let cfg = config_from_env()
+        let settings_file = settings_path() ?? ""
+        let saved = if settings_file.is_empty() { SavedSettings {} } else { load_settings(settings_file) }
+        let (cfg, source) = resolve_config(saved)
         let worker_cfg = cfg.clone() ?? Config { base_url: "" }
         if cfg is .Some(c) && is_https(c.base_url) {
             std.sys.Stdio.eprintln("calmcards-blood: HTTPS goes through Blood's pre-alpha, unaudited pkg/tls; do not rely on it for production.")
         }
-        let app = App.start(move cfg)
+        let app = App.start_from(move cfg, source, settings_file)
         let requests = std.sync.Channel.new<NetReq>(0)
         let events = std.sync.Channel.new<NetEvent>(0)
         let code: u8 = 0

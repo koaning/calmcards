@@ -10,7 +10,7 @@ Repository: https://github.com/koaning/calmcards
 - **Storage**: One SQLite file (`instance/prod.db`) plus content-addressed card images (`instance/media/`).
 - **Scheduling**: FSRS v5 (`fsrs` Python package).
 - **Card syntax**: Markdown plus `<terminal>`, syntax-highlighted code fences, KaTeX math (`$...$`, `$$...$$`), `<fret-board>` chord diagrams, `<geojson>` unlabeled maps, and drag-and-drop images.
-- **Clients**: Web UI, full-screen SSH terminal reviewer (`uv run calmcards review`), Bearer-token HTTP API (`/api/v1`), and an optional LÖVE / PortMaster handheld client.
+- **Clients**: Web UI, full-screen SSH terminal reviewer (`uv run calmcards review`), Bearer-token HTTP API (`/api/v1`), an experimental native desktop app (`clients/blood`), and an optional LÖVE / PortMaster handheld client.
 
 ## Quick Start (local)
 
@@ -163,6 +163,7 @@ curl -H "Authorization: Bearer $CALMCARDS_API_KEY" \
 - [Import & Export](docs/import-export.md)
 - [Command line](docs/cli.md)
 - [API v1 reference](docs/api.md)
+- [Desktop app](docs/desktop.md)
 - [Handheld client](docs/handheld.md)
 - [Self-hosting](docs/self-host.md)
 - [Text mode (typed answers)](docs/text-mode.md)

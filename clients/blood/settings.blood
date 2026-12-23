@@ -1,0 +1,101 @@
+/// Settings the user types into the app (server URL and API key), kept in a small JSON file in
+/// the per-user config directory so the next start goes straight to the decks.
+namespace calmcards_blood
+
+/// What the settings screen saves. Both fields are stored as typed (trimmed).
+@derive(Eq, Show, std.Json)
+pub struct SavedSettings {
+    pub url: str = ""
+    pub api_key: str = ""
+}
+
+/// Where the settings live: `CALMCARDS_BLOOD_SETTINGS` when set, else
+/// `$XDG_CONFIG_HOME/calmcards/desktop.json`, `%APPDATA%\CalmCards\desktop.json` on Windows, or
+/// `~/.config/calmcards/desktop.json`. `.None` when none of those variables exist.
+pub fn settings_path() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("CALMCARDS_BLOOD_SETTINGS") is .Some(p) { return .Some(p) }
+    if std.sys.Env.var_non_empty("XDG_CONFIG_HOME") is .Some(dir) {
+        return .Some(std.path.join(std.path.join(dir, "calmcards"), "desktop.json"))
+    }
+    if std.sys.Env.var_non_empty("APPDATA") is .Some(dir) {
+        return .Some(std.path.join(std.path.join(dir, "CalmCards"), "desktop.json"))
+    }
+    if std.sys.Env.var_non_empty("HOME") is .Some(home) {
+        return .Some(std.path.join(std.path.join(std.path.join(home, ".config"), "calmcards"), "desktop.json"))
+    }
+    .None
+}
+
+/// The saved settings at `path`; empty ones when the file is missing or unreadable.
+pub fn load_settings(path: str) -> SavedSettings needs { std.sys.Fs } {
+    try {
+        let text = std.sys.Fs.read_text(path)?
+        std.json.decode<SavedSettings>(text)?
+    } catch {
+        std.sys.IoError { .. } => SavedSettings {}
+        std.Malformed { .. } => SavedSettings {}
+        std.json.Bad { .. } => SavedSettings {}
+    }
+}
+
+/// Writes `s` to `path`, creating its directory. The file is created owner-only (0600) because
+/// it holds the API key.
+pub fn save_settings(path: str, s: SavedSettings) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let dir = std.path.parent(path) ?? ""
+    if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
+    let text = std.json.encode(s)
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateTrunc, 0o600)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, text)?
+}
+
+/// What is wrong with a server URL typed into settings, or `.None` when it is usable.
+pub fn url_problem(url: str) -> Option<str> {
+    let text = url.trim()
+    if text.is_empty() { return .Some("Enter your CalmCards server URL.") }
+    if !has_prefix_ci(text, "http://") && !has_prefix_ci(text, "https://") {
+        return .Some("The URL must start with http:// or https://.")
+    }
+    if strip_trailing_slash(text).len() <= 8 { return .Some("The URL needs a host name.") }
+    .None
+}
+
+priv fn has_prefix_ci(text: str, prefix: str) -> bool {
+    if text.len() < prefix.len() { return false }
+    for i in 0..prefix.len() {
+        let b = text.byte(i)
+        let lower = if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+        if lower != prefix.byte(i) { return false }
+    }
+    true
+}
+
+/// A server configuration from saved settings, with tags and limit from the environment.
+pub fn config_from_settings(s: SavedSettings, tags: str, limit: u64) -> Option<Config> {
+    if url_problem(s.url) is .Some(_) { return .None }
+    let key = s.api_key.trim()
+    .Some(Config {
+        base_url: strip_trailing_slash(s.url.trim())
+        api_key: if key.is_empty() { .None } else { .Some(key) }
+        tags: tags.trim()
+        limit
+    })
+}
+
+/// Where the configuration came from, so settings can say what will win on the next start.
+@derive(Eq, Show, Copy)
+pub enum ConfigSource { Nothing, Demo, Environment, Saved }
+
+/// The configuration to start with: the demo URL, then `CALMCARDS_URL`, then saved settings.
+pub fn resolve_config(saved: SavedSettings) -> (Option<Config>, ConfigSource) needs { std.sys.Env } {
+    if config_from_env() is .Some(cfg) {
+        let source = if cfg.is_demo { ConfigSource.Demo } else { ConfigSource.Environment }
+        return (.Some(cfg), source)
+    }
+    let tags = std.sys.Env.var("CALMCARDS_TAGS") ?? ""
+    let limit = parse_limit(std.sys.Env.var("CALMCARDS_LIMIT") ?? "")
+    match config_from_settings(saved, tags, limit) {
+        .Some(cfg) => (.Some(cfg), .Saved)
+        .None => (.None, .Nothing)
+    }
+}

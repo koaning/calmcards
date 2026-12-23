@@ -23,7 +23,7 @@ pub enum ApiError {
 
 pub fn ApiError.message(e: ApiError) -> str {
     match e {
-        .Unauthorized => "The server refused the API key (401). Check CALMCARDS_API_KEY."
+        .Unauthorized => "The server refused the API key (401). Open Settings (S) to check it."
         .HttpStatus { status, message } => if message.is_empty() { "The server answered $status." } else { "$message ($status)" }
         .Network { detail } => "Could not reach the server: $detail"
         .Decode { detail } => "Unexpected answer from the server: $detail"
