@@ -144,6 +144,21 @@ jump; an image that cannot be loaded shows "Image unavailable". The current and 
 images are kept; textures are released when you move past a card, change decks or quit. Images sit
 on a framed mat so white-background diagrams stay visible on the dark card.
 
+## Logo and fonts
+
+The app looks like the web app: the CalmCards logo sits next to the name in the header and above
+the settings and loading screens, and text is set in Inter, the web app's typeface. Both ship in
+`assets/`:
+
+- `assets/fonts/Inter-{Regular,Medium,SemiBold,Bold}.ttf`, the static TTFs of Inter 4.1 (SIL Open
+  Font License, `assets/fonts/LICENSE.txt`), registered as `pkg/ui`'s app font slots
+  (`ui.FACE_USER` and up) once the window opens;
+- `assets/logo-white-{64,128}.png`, rendered from `static/icons/icon-white.svg` by
+  `make build-icons` (`pkg/ui` can't draw SVG).
+
+The app finds `assets/` next to its binary (`CALMCARDS_BLOOD_ASSETS` overrides that). If a font is
+missing it says so on stderr and falls back to the system font; a missing logo is left out.
+
 ## How it is put together
 
 | File | What it does |
@@ -156,6 +171,7 @@ on a framed mat so white-background diagrams stay visible on the dark card.
 | `worker.blood` | Background worker: `NetReq` in, `NetEvent` out over `std.sync.Channel` |
 | `app.blood` | The session state machine (`Screen`, `Msg`, `update`, image table) |
 | `view.blood` | The `pkg/ui` screens |
+| `brand.blood` | Inter's face slots and the logo: finding `assets/`, registering fonts, uploading the PNGs |
 | `main.blood` | Wires the host, worker and `ui.app.Runner`; GPU uploads and releases |
 
 The UI thread never waits on the network: `update` queues requests, `main` hands them to the

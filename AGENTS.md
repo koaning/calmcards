@@ -24,6 +24,17 @@ Use `uv` for all script related operations. Be aware that installation should be
 - `tests/` - Test suite (pytest + Playwright for e2e)
 - `instance/` - Local SQLite database (gitignored)
 
+## Clients: desktop app vs handheld app
+
+These are two different apps; don't conflate them:
+
+- **Desktop app** = `clients/blood/`, written in [Blood](https://github.com/anomalyco/blood) with
+  `pkg/ui` (`make blood`, `make blood-demo`, `make test-blood`). When a task says "desktop app" or
+  "desktop client", this is the one to change.
+- **Handheld app** = `clients/love2d/`, the LÖVE game for PortMaster handhelds (`make love`,
+  `make love-demo`). It also runs on a desktop, but that does not make it the desktop app. Leave
+  it alone unless the task names LÖVE, the handheld or PortMaster.
+
 ## Code Style
 
 - Use `pathlib.Path` instead of `os.path` for all file path operations.

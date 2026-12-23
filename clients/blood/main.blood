@@ -83,17 +83,32 @@ pub fn pump(mut r: ui.app.Runner<Win, Msg>, mut s: App, requests: std.sync.Chann
     changed
 }
 
-priv fn run_window(move app: App, requests: std.sync.Channel<NetReq>, events: std.sync.Channel<NetEvent>) -> u8 needs { ui.WindowHost, std.sys.Fs } {
+priv fn run_window(move app: App, requests: std.sync.Channel<NetReq>, events: std.sync.Channel<NetEvent>) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Env, std.sys.Stdio } {
     let s = move app
     let r = ui.app.Runner.open<Win, Msg>()
     defer r.close()
     flush_outbox(mut s, requests)
     let opened = false
     while r.next(mut s, shell, draw_window, update) {
-        if r.is_open(.Main) { opened = true } else if !opened && r.has_open_error(.Main) { return 2 }
+        if r.is_open(.Main) {
+            if !opened {
+                // The window is up: load the web app's typeface and logo into it, then redraw.
+                let dir = assets_dir()
+                let _ = r.with_window(.Main) { mut win =>
+                    let (faces, logo) = load_brand(mut win, dir)
+                    s.faces = faces
+                    s.logo = logo
+                }
+                r.invalidate(.Main)
+            }
+            opened = true
+        } else if !opened && r.has_open_error(.Main) { return 2 }
         if pump(mut r, mut s, requests, events) { r.invalidate(.Main) }
     }
     let all = s.take_all_images()
+    for id in [s.logo.small, s.logo.large] {
+        if !id.is_none() { all.push(id) }
+    }
     release_images(mut r, all.view_of())
     0
 }

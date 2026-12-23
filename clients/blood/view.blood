@@ -40,26 +40,26 @@ priv fn centered_text_style(mut v: ui.View<Msg>, size: f32, face: u8, color: u32
     v.style(ui.Style { font: ui.Font.aligned(size, face, .Center), color: .Some(rgb(color)) })
 }
 
-priv fn button_style(mut v: ui.View<Msg>, bg: u32, hover: u32, fg: u32, selected: bool) -> ui.StyleId {
+priv fn button_style(mut v: ui.View<Msg>, f: Faces, bg: u32, hover: u32, fg: u32, selected: bool) -> ui.StyleId {
     v.style(ui.Style {
         bg: .Some(rgb(bg))
         hover_bg: .Some(rgb(hover))
         color: .Some(rgb(fg))
         radius: 8.0
         pad: ui.Insets.xy(16.0, 9.0)
-        font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD)
+        font: ui.Font.sized(14.0, f.semibold)
         border_w: if selected { 2.0 } else { 0.0 }
         border: if selected { .Some(rgb(TEXT)) } else { .None }
     })
 }
 
-priv fn plain_button(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
-    let st = button_style(mut v, BUTTON, BUTTON_HOVER, TEXT, false)
+priv fn plain_button(mut v: ui.View<Msg>, f: Faces, key: str, label: str, move msg: Msg) {
+    let st = button_style(mut v, f, BUTTON, BUTTON_HOVER, TEXT, false)
     v.button_styled(key, label, st, move msg)
 }
 
-priv fn primary_button(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
-    let st = button_style(mut v, ACCENT, ACCENT_HOVER, 0xffffff, false)
+priv fn primary_button(mut v: ui.View<Msg>, f: Faces, key: str, label: str, move msg: Msg) {
+    let st = button_style(mut v, f, ACCENT, ACCENT_HOVER, 0xffffff, false)
     v.button_styled(key, label, st, move msg)
 }
 
@@ -79,52 +79,64 @@ pub fn draw_app(s: App, mut v: ui.View<Msg>) {
     }
 }
 
+/// The CalmCards logo at `size` points; nothing when it could not be loaded (and headless).
+priv fn draw_logo(s: App, mut v: ui.View<Msg>, key: str, size: f32) {
+    let id = if size > 32.0 { s.logo.large } else { s.logo.small }
+    if !id.is_none() { v.image(key, ui.Size { w: size, h: size }, id) }
+}
+
 priv fn draw_header(s: App, mut v: ui.View<Msg>) {
+    let f = s.faces
     let bar_st = v.style(ui.Style { bg: .Some(rgb(PANEL)) })
     v.row("header", ui.Box { w: .Fill, gap: 12.0, align: .Center, pad: ui.Insets.xy(24.0, 14.0), style: bar_st }) { mut v =>
-        v.text("title", "CalmCards", text_style(mut v, 20.0, ui.FACE_BOLD, TEXT))
+        // Logo and name as in the web app's navbar.
+        v.row("brand", ui.Box { w: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            draw_logo(s, mut v, "logo", 28.0)
+            v.text("title", "CalmCards", text_style(mut v, 20.0, f.bold, TEXT))
+        }
         let (label, color) = if s.is_demo() { ("Demo server", GOOD) } else { (s.base_url(), MUTED) }
         let badge_st = v.style(ui.Style {
             bg: .Some(rgb(BUTTON)), color: .Some(rgb(color)), radius: 10.0, corners: .Capsule
-            pad: ui.Insets.xy(10.0, 3.0), font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
+            pad: ui.Insets.xy(10.0, 3.0), font: ui.Font.sized(12.0, f.medium)
         })
         v.row("badge", ui.Box { w: .Hug, style: badge_st }) { mut v => v.text("label", label, badge_st) }
         if !s.is_demo() && is_https(s.base_url()) {
-            v.text("tls", "HTTPS via Blood's unaudited TLS", text_style(mut v, 12.0, ui.FACE_REGULAR, WARN_TEXT))
+            v.text("tls", "HTTPS via Blood's unaudited TLS", text_style(mut v, 12.0, f.regular, WARN_TEXT))
         }
         v.spacer("gap", .Fill, .Hug)
-        plain_button(mut v, "settings", "Settings (S)", Msg.OpenSettings)
+        plain_button(mut v, f, "settings", "Settings (S)", Msg.OpenSettings)
     }
     draw_banner(s, mut v)
 }
 
 priv fn draw_banner(s: App, mut v: ui.View<Msg>) {
+    let f = s.faces
     let .Some(message) = s.banner else { return }
     let warn_st = v.style(ui.Style { bg: .Some(rgb(WARN_BG)) })
     v.row("banner", ui.Box { w: .Fill, gap: 10.0, align: .Center, pad: ui.Insets.xy(20.0, 8.0), style: warn_st }) { mut v =>
-        v.text("message", message, text_style(mut v, 13.0, ui.FACE_MEDIUM, WARN_TEXT))
+        v.text("message", message, text_style(mut v, 13.0, f.medium, WARN_TEXT))
         v.spacer("gap", .Fill, .Hug)
-        plain_button(mut v, "dismiss", "Dismiss", Msg.DismissBanner)
+        plain_button(mut v, f, "dismiss", "Dismiss", Msg.DismissBanner)
     }
 }
 
-priv fn draw_centered_message(mut v: ui.View<Msg>, title: str, body: str) {
-    v.text_box("title", title, .Fill, .Hug, centered_text_style(mut v, 22.0, ui.FACE_BOLD, TEXT))
+priv fn draw_centered_message(mut v: ui.View<Msg>, f: Faces, title: str, body: str) {
+    v.text_box("title", title, .Fill, .Hug, centered_text_style(mut v, 22.0, f.bold, TEXT))
     if !body.is_empty() {
-        v.text_box("body", body, .Fill, .Hug, centered_text_style(mut v, 15.0, ui.FACE_REGULAR, MUTED))
+        v.text_box("body", body, .Fill, .Hug, centered_text_style(mut v, 15.0, f.regular, MUTED))
     }
 }
 
-priv fn field_label(mut v: ui.View<Msg>, key: str, text: str) {
-    v.text(key, text, text_style(mut v, 13.0, ui.FACE_SEMIBOLD, MUTED))
+priv fn field_label(mut v: ui.View<Msg>, f: Faces, key: str, text: str) {
+    v.text(key, text, text_style(mut v, 13.0, f.semibold, MUTED))
 }
 
 /// An empty field paints its label as a placeholder in the field's text colour, so empty
 /// fields get the muted colour.
-priv fn field_spec(mut v: ui.View<Msg>, w: ui.Sizing, empty: bool) -> ui.FieldSpec {
+priv fn field_spec(mut v: ui.View<Msg>, f: Faces, w: ui.Sizing, empty: bool) -> ui.FieldSpec {
     let st = v.style(ui.Style {
         bg: .Some(rgb(FIELD_BG)), color: .Some(rgb(if empty { MUTED } else { TEXT })), border_w: 1.0, border: .Some(rgb(CARD_BORDER))
-        radius: 8.0, pad: ui.Insets.xy(12.0, 8.0), font: ui.Font.sized(15.0, ui.FACE_REGULAR)
+        radius: 8.0, pad: ui.Insets.xy(12.0, 8.0), font: ui.Font.sized(15.0, f.regular)
     })
     ui.FieldSpec { w, h: .Fixed { pt: 40.0 }, style: st }
 }
@@ -140,77 +152,84 @@ pub fn masked_key(key: str) -> str {
 }
 
 priv fn draw_settings(s: App, mut v: ui.View<Msg>) {
+    let f = s.faces
     v.key(.Enter, ui.Mods {}, Msg.SaveSettings)
     v.key(.Escape, ui.Mods {}, Msg.CancelSettings)
     let first_run = s.settings_back is .None
     v.col("settings", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.all(32.0) }) { mut v =>
+        draw_logo(s, mut v, "logo", 56.0)
+        v.spacer("gap-logo", .Fill, .Fixed { pt: 18.0 })
         let panel_st = v.style(ui.Style {
             bg: .Some(rgb(CARD)), border_w: 1.0, border: .Some(rgb(CARD_BORDER)), radius: 14.0
             shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.35
         })
         v.col("form", ui.Box { w: .Fixed { pt: 520.0 }, gap: 10.0, pad: ui.Insets.all(28.0), style: panel_st }) { mut v =>
-            v.text("title", if first_run { "Connect to CalmCards" } else { "Settings" }, text_style(mut v, 22.0, ui.FACE_BOLD, TEXT))
-            v.text_box("intro", "Review your due cards from the desktop. Create an API key on your server's Profile page and paste it below.", .Fill, .Hug, text_style(mut v, 14.0, ui.FACE_REGULAR, MUTED))
+            v.text("title", if first_run { "Connect to CalmCards" } else { "Settings" }, text_style(mut v, 22.0, f.bold, TEXT))
+            v.text_box("intro", "Review your due cards from the desktop. Create an API key on your server's Profile page and paste it below.", .Fill, .Hug, text_style(mut v, 14.0, f.regular, MUTED))
             v.spacer("gap-top", .Fill, .Fixed { pt: 6.0 })
 
-            field_label(mut v, "url-label", "Server URL")
-            let url_spec = field_spec(mut v, .Fill, s.form_url.is_empty())
+            field_label(mut v, f, "url-label", "Server URL")
+            let url_spec = field_spec(mut v, f, .Fill, s.form_url.is_empty())
             v.field("url", "https://cards.example.com", s.form_url, url_spec) { move value => Msg.SetUrl { value: move value } }
             if is_https(s.form_url) {
-                v.text_box("tls", "HTTPS goes through Blood's pre-alpha, unaudited TLS.", .Fill, .Hug, text_style(mut v, 12.0, ui.FACE_REGULAR, WARN_TEXT))
+                v.text_box("tls", "HTTPS goes through Blood's pre-alpha, unaudited TLS.", .Fill, .Hug, text_style(mut v, 12.0, f.regular, WARN_TEXT))
             }
 
             v.spacer("gap-key", .Fill, .Fixed { pt: 4.0 })
-            field_label(mut v, "key-label", "API key")
+            field_label(mut v, f, "key-label", "API key")
             v.row("key-row", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
                 if s.key_masked {
                     let mask_st = v.style(ui.Style {
                         bg: .Some(rgb(FIELD_BG)), hover_bg: .Some(rgb(BUTTON)), color: .Some(rgb(TEXT)), border_w: 1.0
                         border: .Some(rgb(CARD_BORDER)), radius: 8.0, pad: ui.Insets.xy(12.0, 10.0)
-                        font: ui.Font.sized(15.0, ui.FACE_REGULAR)
+                        font: ui.Font.sized(15.0, f.regular)
                     })
                     v.button_box("masked", masked_key(s.form_key), .Fill, .Hug, mask_st, Msg.ToggleKeyMask)
-                    plain_button(mut v, "show", "Show", Msg.ToggleKeyMask)
+                    plain_button(mut v, f, "show", "Show", Msg.ToggleKeyMask)
                 } else {
-                    let key_spec = field_spec(mut v, .Fill, s.form_key.is_empty())
+                    let key_spec = field_spec(mut v, f, .Fill, s.form_key.is_empty())
                     v.field("key", "Paste your API key", s.form_key, key_spec) { move value => Msg.SetKey { value: move value } }
-                    if !s.form_key.is_empty() { plain_button(mut v, "hide", "Hide", Msg.ToggleKeyMask) }
+                    if !s.form_key.is_empty() { plain_button(mut v, f, "hide", "Hide", Msg.ToggleKeyMask) }
                 }
             }
-            v.text_box("key-hint", "Leave it empty for a server that needs no key.", .Fill, .Hug, text_style(mut v, 12.0, ui.FACE_REGULAR, MUTED))
+            v.text_box("key-hint", "Leave it empty for a server that needs no key.", .Fill, .Hug, text_style(mut v, 12.0, f.regular, MUTED))
 
             if s.form_error is .Some(problem) {
-                v.text_box("error", problem, .Fill, .Hug, text_style(mut v, 13.0, ui.FACE_MEDIUM, ERROR_TEXT))
+                v.text_box("error", problem, .Fill, .Hug, text_style(mut v, 13.0, f.medium, ERROR_TEXT))
             }
             if s.source == .Environment {
-                v.text_box("env", "CALMCARDS_URL is set, so it is used instead of these settings when the app starts.", .Fill, .Hug, text_style(mut v, 12.0, ui.FACE_REGULAR, WARN_TEXT))
+                v.text_box("env", "CALMCARDS_URL is set, so it is used instead of these settings when the app starts.", .Fill, .Hug, text_style(mut v, 12.0, f.regular, WARN_TEXT))
             }
 
             v.spacer("gap-actions", .Fill, .Fixed { pt: 8.0 })
             v.row("actions", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
-                primary_button(mut v, "save", "Save and connect (Enter)", Msg.SaveSettings)
-                plain_button(mut v, "cancel", if first_run { "Quit (Esc)" } else { "Cancel (Esc)" }, Msg.CancelSettings)
+                primary_button(mut v, f, "save", "Save and connect (Enter)", Msg.SaveSettings)
+                plain_button(mut v, f, "cancel", if first_run { "Quit (Esc)" } else { "Cancel (Esc)" }, Msg.CancelSettings)
             }
             if !s.settings_file.is_empty() {
-                v.text_box("file", "Saved to ${s.settings_file}", .Fill, .Hug, text_style(mut v, 12.0, ui.FACE_REGULAR, MUTED))
+                v.text_box("file", "Saved to ${s.settings_file}", .Fill, .Hug, text_style(mut v, 12.0, f.regular, MUTED))
             }
         }
         if first_run {
             v.spacer("gap-demo", .Fill, .Fixed { pt: 14.0 })
-            v.text_box("demo", "No server yet? Try it with sample cards: make blood-demo", .Fill, .Hug, centered_text_style(mut v, 13.0, ui.FACE_MEDIUM, ACCENT))
+            v.text_box("demo", "No server yet? Try it with sample cards: make blood-demo", .Fill, .Hug, centered_text_style(mut v, 13.0, f.medium, ACCENT))
         }
     }
 }
 
 priv fn draw_loading(s: App, label: str, mut v: ui.View<Msg>) {
+    let f = s.faces
     v.key(.Escape, ui.Mods {}, Msg.Quit)
     draw_header(s, mut v)
     v.col("loading", ui.Box { w: .Fill, h: .Fill, gap: 10.0, align: .Center, justify: .Center }) { mut v =>
-        draw_centered_message(mut v, label, "")
+        draw_logo(s, mut v, "logo", 64.0)
+        v.spacer("gap-logo", .Fill, .Fixed { pt: 8.0 })
+        draw_centered_message(mut v, f, label, "")
     }
 }
 
 priv fn draw_tag_select(s: App, mut v: ui.View<Msg>) {
+    let f = s.faces
     v.key(.Up, ui.Mods {}, Msg.CursorUp)
     v.key(.Down, ui.Mods {}, Msg.CursorDown)
     v.key(.Enter, ui.Mods {}, Msg.OpenSelected)
@@ -221,7 +240,7 @@ priv fn draw_tag_select(s: App, mut v: ui.View<Msg>) {
     draw_header(s, mut v)
     v.scroll("decks", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("list", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets.xy(24.0, 20.0), max_w: 640.0 }) { mut v =>
-            v.text("heading", "Choose a deck", text_style(mut v, 15.0, ui.FACE_SEMIBOLD, MUTED))
+            v.text("heading", "Choose a deck", text_style(mut v, 15.0, f.semibold, MUTED))
             for i in 0..s.tag_rows() {
                 let label = if i == 0 { "All due cards" } else { s.tags[i - 1].clone() }
                 let selected = i == s.tag_cursor
@@ -231,22 +250,22 @@ priv fn draw_tag_select(s: App, mut v: ui.View<Msg>) {
                     color: .Some(rgb(TEXT))
                     radius: 8.0
                     pad: ui.Insets.xy(16.0, 12.0)
-                    font: ui.Font.sized(16.0, if selected { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR })
+                    font: ui.Font.sized(16.0, if selected { f.semibold } else { f.regular })
                     border_w: if selected { 2.0 } else { 0.0 }
                     border: .Some(rgb(ACCENT))
                 })
                 v.button_box("tag-$i", label, .Fill, .Hug, st, Msg.PickTag { index: i })
             }
             if s.tags.is_empty() {
-                v.text("none", "No tags yet: every due card is under All due cards.", text_style(mut v, 13.0, ui.FACE_REGULAR, MUTED))
+                v.text("none", "No tags yet: every due card is under All due cards.", text_style(mut v, 13.0, f.regular, MUTED))
             }
         }
     }
     draw_footer(mut v) { mut v =>
-        v.text("hint", "↑/↓ choose · Enter open · R refresh · S settings · Esc quit", text_style(mut v, 13.0, ui.FACE_REGULAR, MUTED))
+        v.text("hint", "↑/↓ choose · Enter open · R refresh · S settings · Esc quit", text_style(mut v, 13.0, f.regular, MUTED))
         v.spacer("gap", .Fill, .Hug)
-        plain_button(mut v, "refresh", "Refresh (R)", Msg.RefreshTags)
-        plain_button(mut v, "quit", "Quit (Esc)", Msg.Quit)
+        plain_button(mut v, f, "refresh", "Refresh (R)", Msg.RefreshTags)
+        plain_button(mut v, f, "quit", "Quit (Esc)", Msg.Quit)
     }
 }
 
@@ -265,6 +284,7 @@ priv fn progress_text(s: App) -> str {
 }
 
 priv fn draw_review(s: App, back: bool, mut v: ui.View<Msg>) {
+    let f = s.faces
     let .Some(card) = s.current_card() else { return }
     v.key(.Backspace, ui.Mods {}, Msg.BackToTags)
     v.key(key_char('r'), ui.Mods {}, Msg.BackToTags)
@@ -287,11 +307,11 @@ priv fn draw_review(s: App, back: bool, mut v: ui.View<Msg>) {
     // Top bar: back, progress, tags, flag.
     let bar_st = v.style(ui.Style { bg: .Some(rgb(PANEL)) })
     v.row("topbar", ui.Box { w: .Fill, gap: 10.0, align: .Center, pad: ui.Insets.xy(20.0, 12.0), style: bar_st }) { mut v =>
-        plain_button(mut v, "decks", "← Decks (R)", Msg.BackToTags)
-        v.text("progress", progress_text(s), text_style(mut v, 13.0, ui.FACE_MEDIUM, MUTED))
+        plain_button(mut v, f, "decks", "← Decks (R)", Msg.BackToTags)
+        v.text("progress", progress_text(s), text_style(mut v, 13.0, f.medium, MUTED))
         let pill_st = v.style(ui.Style {
             bg: .Some(rgb(BUTTON)), color: .Some(rgb(TEXT)), corners: .Capsule, radius: 10.0
-            pad: ui.Insets.xy(9.0, 3.0), font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
+            pad: ui.Insets.xy(9.0, 3.0), font: ui.Font.sized(12.0, f.medium)
         })
         let shown: u64 = 0
         if !s.active_tag.is_empty() {
@@ -304,7 +324,7 @@ priv fn draw_review(s: App, back: bool, mut v: ui.View<Msg>) {
             }
         }
         v.spacer("gap", .Fill, .Hug)
-        let flag_st = if card.flagged { button_style(mut v, 0x3d2c0c, 0x4a3612, FLAG, false) } else { button_style(mut v, BUTTON, BUTTON_HOVER, TEXT, false) }
+        let flag_st = if card.flagged { button_style(mut v, f, 0x3d2c0c, 0x4a3612, FLAG, false) } else { button_style(mut v, f, BUTTON, BUTTON_HOVER, TEXT, false) }
         v.button_styled("flag", if card.flagged { "⚑ Flagged (F)" } else { "⚐ Flag (F)" }, flag_st, Msg.ToggleFlag)
     }
 
@@ -323,14 +343,14 @@ priv fn draw_review(s: App, back: bool, mut v: ui.View<Msg>) {
             v.col("sheet", ui.Box { w: .Fixed { pt: sheet_w }, gap: 18.0, align: .Center, pad: ui.Insets.all(SHEET_PAD), style: sheet_st }) { mut v =>
                 if back {
                     let summary = spans_text(parse_bold(card_side_text(card, "front")).view_of())
-                    v.text_box("prompt", summary, .Fill, .Hug, centered_text_style(mut v, 14.0, ui.FACE_REGULAR, MUTED))
+                    v.text_box("prompt", summary, .Fill, .Hug, centered_text_style(mut v, 14.0, f.regular, MUTED))
                     let rule_st = v.style(ui.Style { bg: .Some(rgb(CARD_BORDER)) })
                     v.rect("divider", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: rule_st })
                     draw_images(s, card, "back", inner_w, mut v)
-                    draw_rich_text(card_side_text(card, "back"), inner_w, 20.0, mut v)
+                    draw_rich_text(card_side_text(card, "back"), inner_w, 20.0, f, mut v)
                 } else {
                     draw_images(s, card, "front", inner_w, mut v)
-                    draw_rich_text(card_side_text(card, "front"), inner_w, 22.0, mut v)
+                    draw_rich_text(card_side_text(card, "front"), inner_w, 22.0, f, mut v)
                 }
             }
         }
@@ -349,7 +369,7 @@ priv fn draw_review(s: App, back: bool, mut v: ui.View<Msg>) {
                     color: .Some(rgb(0xffffff))
                     radius: 8.0
                     pad: ui.Insets.xy(18.0, 10.0)
-                    font: ui.Font.sized(15.0, if selected { ui.FACE_BOLD } else { ui.FACE_SEMIBOLD })
+                    font: ui.Font.sized(15.0, if selected { f.bold } else { f.semibold })
                     border_w: if selected { 2.0 } else { 0.0 }
                     border: .Some(rgb(TEXT))
                     text_align: .Some(.Center)
@@ -359,7 +379,7 @@ priv fn draw_review(s: App, back: bool, mut v: ui.View<Msg>) {
             v.spacer("right", .Fill, .Hug)
         } else {
             v.spacer("left", .Fill, .Hug)
-            let base = v.lookup_style(button_style(mut v, ACCENT, ACCENT_HOVER, 0xffffff, false))
+            let base = v.lookup_style(button_style(mut v, f, ACCENT, ACCENT_HOVER, 0xffffff, false))
             let st = v.style(ui.Style { text_align: .Some(.Center), ..base })
             v.button_box("show", "Show Answer (Space)", .Fixed { pt: 260.0 }, .Hug, st, Msg.ShowAnswer)
             v.spacer("right", .Fill, .Hug)
@@ -368,6 +388,7 @@ priv fn draw_review(s: App, back: bool, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_images(s: App, card: ReviewCard, side: str, max_w: f32, mut v: ui.View<Msg>) {
+    let f = s.faces
     let imgs = card_side_images(card, side)
     for i in 0..imgs.len() {
         let meta = imgs[i].clone()
@@ -384,13 +405,13 @@ priv fn draw_images(s: App, card: ReviewCard, side: str, max_w: f32, mut v: ui.V
                     let size = fit_image_size(meta.width, meta.height, max_w - 14.0, IMAGE_MAX_H)
                     let ph_st = v.style(ui.Style { bg: .Some(rgb(IMAGE_MAT)), border_w: 1.0, border: .Some(rgb(CARD_BORDER)), radius: 6.0 })
                     v.col("placeholder", ui.Box { w: .Fixed { pt: size.w + 14.0 }, h: .Fixed { pt: size.h + 14.0 }, align: .Center, justify: .Center, style: ph_st }) { mut v =>
-                        v.text("label", "Loading image...", text_style(mut v, 13.0, ui.FACE_REGULAR, MUTED))
+                        v.text("label", "Loading image...", text_style(mut v, 13.0, f.regular, MUTED))
                     }
                 }
                 .Failed => {
                     let chip_st = v.style(ui.Style {
                         bg: .Some(rgb(BUTTON)), color: .Some(rgb(MUTED)), corners: .Capsule, radius: 10.0
-                        pad: ui.Insets.xy(12.0, 5.0), font: ui.Font.sized(12.0, ui.FACE_MEDIUM)
+                        pad: ui.Insets.xy(12.0, 5.0), font: ui.Font.sized(12.0, f.medium)
                     })
                     v.row("failed", ui.Box { w: .Hug, style: chip_st }) { mut v => v.text("label", "Image unavailable", chip_st) }
                 }
@@ -401,9 +422,9 @@ priv fn draw_images(s: App, card: ReviewCard, side: str, max_w: f32, mut v: ui.V
 
 priv fn width_key(word: str, bold: bool) -> str { if bold { "b:$word" } else { "r:$word" } }
 
-priv fn draw_rich_text(text: str, max_w: f32, size: f32, mut v: ui.View<Msg>) {
-    let regular = ui.Font.sized(size, ui.FACE_REGULAR)
-    let bold = ui.Font.sized(size, ui.FACE_BOLD)
+priv fn draw_rich_text(text: str, max_w: f32, size: f32, f: Faces, mut v: ui.View<Msg>) {
+    let regular = ui.Font.sized(size, f.regular)
+    let bold = ui.Font.sized(size, f.bold)
     let reg_st = v.style(ui.Style { font: regular, color: .Some(rgb(TEXT)) })
     let bold_st = v.style(ui.Style { font: bold, color: .Some(rgb(TEXT)) })
     let paras = parse_paragraphs(text)
@@ -440,6 +461,7 @@ priv fn draw_rich_text(text: str, max_w: f32, size: f32, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_done(s: App, mut v: ui.View<Msg>) {
+    let f = s.faces
     v.key(.Enter, ui.Mods {}, Msg.BackToTags)
     v.key(.Space, ui.Mods {}, Msg.BackToTags)
     v.key(key_char('r'), ui.Mods {}, Msg.BackToTags)
@@ -449,15 +471,16 @@ priv fn draw_done(s: App, mut v: ui.View<Msg>) {
     v.col("done", ui.Box { w: .Fill, h: .Fill, gap: 14.0, align: .Center, justify: .Center, pad: ui.Insets.all(32.0) }) { mut v =>
         let deck = if s.active_tag.is_empty() { "your due cards" } else { s.active_tag.clone() }
         let body = if s.reviewed == 1 { "You reviewed 1 card from $deck." } else { "You reviewed ${s.reviewed} cards from $deck." }
-        draw_centered_message(mut v, "All caught up!", body)
+        draw_centered_message(mut v, f, "All caught up!", body)
         v.row("actions", ui.Box { w: .Hug, gap: 10.0 }) { mut v =>
-            primary_button(mut v, "decks", "Choose another deck (Enter)", Msg.BackToTags)
-            plain_button(mut v, "again", "Check again", Msg.CheckAgain)
+            primary_button(mut v, f, "decks", "Choose another deck (Enter)", Msg.BackToTags)
+            plain_button(mut v, f, "again", "Check again", Msg.CheckAgain)
         }
     }
 }
 
 priv fn draw_error(s: App, message: str, mut v: ui.View<Msg>) {
+    let f = s.faces
     v.key(.Enter, ui.Mods {}, Msg.Retry)
     v.key(.Space, ui.Mods {}, Msg.Retry)
     v.key(.Escape, ui.Mods {}, Msg.Quit)
@@ -468,12 +491,12 @@ priv fn draw_error(s: App, message: str, mut v: ui.View<Msg>) {
     }
     draw_header(s, mut v)
     v.col("error", ui.Box { w: .Fill, h: .Fill, gap: 14.0, align: .Center, justify: .Center, pad: ui.Insets.all(32.0) }) { mut v =>
-        draw_centered_message(mut v, "Something went wrong", message)
+        draw_centered_message(mut v, f, "Something went wrong", message)
         v.row("actions", ui.Box { w: .Hug, gap: 10.0 }) { mut v =>
-            primary_button(mut v, "retry", "Retry (Enter)", Msg.Retry)
-            if s.tags_loaded { plain_button(mut v, "decks", "Back to tags (R)", Msg.BackToTags) }
-            plain_button(mut v, "settings", "Settings (S)", Msg.OpenSettings)
-            plain_button(mut v, "quit", "Quit (Esc)", Msg.Quit)
+            primary_button(mut v, f, "retry", "Retry (Enter)", Msg.Retry)
+            if s.tags_loaded { plain_button(mut v, f, "decks", "Back to tags (R)", Msg.BackToTags) }
+            plain_button(mut v, f, "settings", "Settings (S)", Msg.OpenSettings)
+            plain_button(mut v, f, "quit", "Quit (Esc)", Msg.Quit)
         }
     }
 }

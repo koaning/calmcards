@@ -5,7 +5,7 @@ blurb: Review due cards in a native desktop window on macOS, Windows or Linux.
 
 # Desktop app
 
-Besides the web app, CalmCards has a native desktop app for reviewing: `clients/blood` in the repository. It opens in a window of its own, talks to your server over the [API](/docs/api), and does everything from the keyboard: pick a deck, flip cards (with **bold** text and card images), rate them Again / Hard / Good / Easy, and flag them.
+Besides the web app, CalmCards has a native desktop app for reviewing: `clients/blood` in the repository. It opens in a window of its own, with the web app's logo and typeface (Inter), talks to your server over the [API](/docs/api), and does everything from the keyboard: pick a deck, flip cards (with **bold** text and card images), rate them Again / Hard / Good / Easy, and flag them.
 
 It is experimental and written in [Blood](https://github.com/anomalyco/blood), a young programming language. Blood's HTTPS support is pre-alpha and unaudited, so don't rely on it for a production server yet.
 

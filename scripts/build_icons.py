@@ -1,4 +1,5 @@
-"""Regenerate the PNG/ICO favicons and app icons from ``static/icons/favicon.svg``.
+"""Regenerate the PNG/ICO favicons and app icons from ``static/icons/favicon.svg``,
+and the desktop app's logo PNGs (``clients/blood/assets``) from ``static/icons/icon-white.svg``.
 
 Run with ``make build-icons`` (needs Playwright's Chromium: ``make install-e2e``).
 """
@@ -23,6 +24,12 @@ PNG_TARGETS = [
 ]
 ICO_SIZES = [16, 32, 48]
 
+# The desktop app (clients/blood) draws the white logo on its dark header and landing screens.
+# pkg/ui can't load SVG; 64 px serves the 28 pt header and 128 px the larger marks, sharp on
+# 2x displays too.
+DESKTOP_ASSETS = ICONS_DIR.parent.parent / "clients" / "blood" / "assets"
+DESKTOP_LOGO_SIZES = [64, 128]
+
 
 def render_png(page, svg: str, size: int) -> Image.Image:
     """Render ``svg`` at ``size`` x ``size`` with a transparent background."""
@@ -46,6 +53,12 @@ def main() -> None:
             print(f"wrote {name}")
         # Render each ICO size natively rather than downscaling one bitmap.
         ico_images = [render_png(page, svg, size) for size in ICO_SIZES]
+        # icon-white.svg is sized in pt; render_png expects a plain 100x100 viewport.
+        logo = (ICONS_DIR / "icon-white.svg").read_text().split("?>", 1)[-1]
+        logo = logo.replace('width="100pt" height="100pt"', 'width="100" height="100"', 1)
+        for size in DESKTOP_LOGO_SIZES:
+            render_png(page, logo, size).save(DESKTOP_ASSETS / f"logo-white-{size}.png", optimize=True)
+            print(f"wrote logo-white-{size}.png")
         browser.close()
     largest = ico_images[-1]
     largest.save(
