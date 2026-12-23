@@ -1,0 +1,30 @@
+namespace calmcards_blood
+
+test "the screens use the system faces until Inter is loaded" {
+    let sys = Faces {}
+    assert sys.regular == ui.FACE_REGULAR && sys.bold == ui.FACE_BOLD
+    let inter = Faces.inter()
+    assert inter.regular == ui.FACE_USER && inter.medium == ui.FACE_USER + 1
+    assert inter.semibold == ui.FACE_USER + 2 && inter.bold == ui.FACE_USER + 3
+    assert inter_files().len() == 4
+    assert App {}.faces == sys && App {}.logo.small.is_none() && App {}.logo.large.is_none()
+}
+
+test "assets come from CALMCARDS_BLOOD_ASSETS, else next to the binary" {
+    provide { std.sys.Env.Fixed(settings_env([("CALMCARDS_BLOOD_ASSETS", "/opt/cc/assets")])) } {
+        assert assets_dir() == "/opt/cc/assets"
+    }
+    provide { std.sys.Env.Fixed(settings_env([("PWD", "/work")])) } {
+        let dir = assets_dir()
+        assert dir.starts_with("/work") && dir.ends_with("assets")
+    }
+}
+
+test "every screen lays out with Inter's faces and without a logo" {
+    let s = reviewing()
+    s.faces = Faces.inter()
+    for screen in [Screen.Front, Screen.Back, Screen.Done, Screen.TagSelect, Screen.Loading { label: "Loading tags…" }, Screen.Settings] {
+        s.screen = screen.clone()
+        assert renders_clean(s)
+    }
+}

@@ -238,18 +238,16 @@ function M.draw_star(cx, cy, outer_r)
 end
 
 -- Clean tactile mini stacked-cards icon for the CalmCards brand pill.
--- The CalmCards logo, rasterised from the web app's static/icons/icon-*.svg
--- by scripts/build_icons.py at each size drawn here (logo-<variant>-<size>.png;
--- white-24 and black-48), so it is drawn 1:1 and its thin strokes stay sharp.
-local logos = {}
-function M.draw_logo(x, y, size, variant)
-  local file = 'logo-' .. (variant or 'white') .. '-' .. size .. '.png'
-  if logos[file] == nil then
-    logos[file] = love.filesystem.getInfo(file) and love.graphics.newImage(file) or false
-  end
-  if not logos[file] then return end
+function M.draw_brand_icon(x, y)
+  -- Back card slightly tilted/offset.
+  love.graphics.setColor(1, 1, 1, 0.55)
+  love.graphics.rectangle('fill', x + 4, y, 13, 16, 3, 3)
+  -- Front card crisp white.
   love.graphics.setColor(1, 1, 1, 1)
-  love.graphics.draw(logos[file], math.floor(x + 0.5), math.floor(y + 0.5))
+  love.graphics.rectangle('fill', x, y + 3, 13, 16, 3, 3)
+  -- Tiny yellow star dot on front card.
+  love.graphics.setColor(M.COLORS.mario_yellow)
+  love.graphics.circle('fill', x + 6.5, y + 11, 3)
 end
 
 -- Clean rounded pill badge (QUESTION / ANSWER / tags). Returns width.

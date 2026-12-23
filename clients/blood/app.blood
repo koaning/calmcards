@@ -91,6 +91,9 @@ pub struct App {
     pub images: Map<str, ImageEntry> = Map.new()
     pub outbox: Vec<NetReq> = []
     pub in_flight_net: u64 = 0
+    /// The faces text is drawn in (Inter once `main` has loaded it) and the logo on the GPU.
+    pub faces: Faces = Faces {}
+    pub logo: Logo = Logo {}
 }
 
 /// A fresh session: tags loading when configured, else the settings screen. Records where the

@@ -145,14 +145,6 @@ At startup, choose **All due cards** or one of the tags attached to your cards.
 The selected tag filters the due-card request, and each review card displays its
 own tags above the prompt.
 
-## Logo and fonts
-
-The game uses the web app's logo and typeface. LÖVE can't load SVG, so
-`make build-icons` renders `static/icons/icon-{white,black}.svg` to
-`lovegame/logo-*.png` at each size the game draws. The fonts are static Inter
-TTFs (`font.ttf` Bold, `font_regular.ttf` Medium; see
-`lovegame/FONTS_LICENSE.txt`).
-
 ## Store art
 
 The Geyser store draws each game as a cartridge with a square screen window,

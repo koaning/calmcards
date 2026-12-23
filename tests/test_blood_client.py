@@ -120,3 +120,22 @@ def test_blood_client_talks_to_the_demo_server_over_loopback():
         assert "demo-offline" not in _due(base)
     finally:
         server.shutdown()
+
+
+def test_desktop_app_bundles_inter_and_the_logo():
+    """brand.blood loads these from clients/blood/assets (fonts from Inter 4.1, logo from make build-icons)."""
+    import re
+    import struct
+
+    assets = BLOOD_DIR / "assets"
+    listed = re.search(r"fn inter_files\(\) -> Vec<str> \{ \[(.*?)\] \}", (BLOOD_DIR / "brand.blood").read_text())
+    names = re.findall(r'"([^"]+)"', listed.group(1))
+    assert names == ["Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf"]
+    for name in names:
+        # The TTF name table stores the copyright as UTF-16BE.
+        assert "The Inter Project Authors".encode("utf-16-be") in (assets / "fonts" / name).read_bytes(), name
+    assert "SIL Open Font License" in (assets / "fonts" / "LICENSE.txt").read_text()
+    for size in (64, 128):
+        png = (assets / f"logo-white-{size}.png").read_bytes()
+        assert png[:8] == b"\x89PNG\r\n\x1a\n"
+        assert struct.unpack(">II", png[16:24]) == (size, size)

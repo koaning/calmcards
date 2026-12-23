@@ -1,0 +1,77 @@
+/// The web app's look: its typeface (Inter) and its logo, both bundled in `assets/`.
+namespace calmcards_blood
+
+/// The `pkg/ui` face slot for each weight the screens use. `Faces {}` is the system font;
+/// `Faces.inter()` is Inter, once `load_brand` has registered it in the app's own slots.
+@derive(Copy, Eq, Show)
+pub struct Faces {
+    pub regular: u8 = ui.FACE_REGULAR
+    pub medium: u8 = ui.FACE_MEDIUM
+    pub semibold: u8 = ui.FACE_SEMIBOLD
+    pub bold: u8 = ui.FACE_BOLD
+}
+
+pub fn Faces.inter() -> Faces {
+    Faces { regular: ui.FACE_USER, medium: ui.FACE_USER + 1, semibold: ui.FACE_USER + 2, bold: ui.FACE_USER + 3 }
+}
+
+/// The static Inter files for `Faces.inter()`'s slots, in slot order (the web app uses the
+/// same family, as a variable font).
+pub fn inter_files() -> Vec<str> { ["Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf"] }
+
+/// The white logo (from `static/icons/icon-white.svg`, rendered by `make build-icons`): 64 px
+/// for the header and 128 px for the larger mark on the landing and loading screens.
+@derive(Copy, Eq, Show)
+pub struct Logo {
+    pub small: ui.ImageId = ui.ImageId.none()
+    pub large: ui.ImageId = ui.ImageId.none()
+}
+
+/// The `assets` directory: `CALMCARDS_BLOOD_ASSETS` when set, else next to the binary (the
+/// scripts build it into `clients/blood/`), else under the working directory.
+pub fn assets_dir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("CALMCARDS_BLOOD_ASSETS") is .Some(dir) { return dir }
+    let args = std.os.args()
+    let exe = if args.is_empty() { "" } else { args[0].clone() }
+    let base = std.path.parent(exe) ?? "."
+    let dir = std.path.join(if base.is_empty() { "." } else { base }, "assets")
+    if std.path.is_abs(dir) { return dir }
+    // A relative path is the binary run from the shell's directory: anchor it there.
+    let .Some(cwd) = std.sys.Env.var_non_empty("PWD") else { return dir }
+    std.path.join(cwd, dir)
+}
+
+/// Registers Inter and uploads the logo into `win`. Returns the faces to draw with: the system
+/// ones if any Inter file could not be loaded, so a missing file never leaves a weight blank.
+pub fn load_brand(mut win: ui.Window, dir: str) -> (Faces, Logo) needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
+    let fonts = std.path.join(dir, "fonts")
+    let files = inter_files()
+    let all = true
+    for i in 0..files.len() {
+        if !win.font(ui.FACE_USER + i.to_u8(), std.path.join(fonts, files[i]), 0u8) { all = false }
+    }
+    let faces = if all { Faces.inter() } else {
+        std.sys.Stdio.eprintln("calmcards-blood: Inter not found in $fonts; using the system font.")
+        Faces {}
+    }
+    let logo = Logo { small: upload_png(mut win, std.path.join(dir, "logo-white-64.png")), large: upload_png(mut win, std.path.join(dir, "logo-white-128.png")) }
+    (faces, logo)
+}
+
+/// The PNG at `path` on the GPU, or `ImageId.none()` (and a note on stderr) when it cannot be
+/// read or decoded.
+priv fn upload_png(mut win: ui.Window, path: str) -> ui.ImageId needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
+    let bytes = try { std.sys.Fs.read_regular_bounded(path, 1 << 20)? } catch {
+        err => {
+            std.sys.Stdio.eprintln("calmcards-blood: no logo at $path (${std.text.show(err)})")
+            return ui.ImageId.none()
+        }
+    }
+    let img = try { decode_image_bytes(bytes.view_of())? } catch {
+        err => {
+            std.sys.Stdio.eprintln("calmcards-blood: logo $path: ${err.message()}")
+            return ui.ImageId.none()
+        }
+    }
+    win.upload_image(img.rgba.view_of(), img.w.to_u64(), img.h.to_u64())
+}

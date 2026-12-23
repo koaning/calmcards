@@ -1,9 +1,6 @@
 Fonts bundled in this directory are licensed under the SIL Open Font License 1.1:
 
-- font.ttf         — Inter (Bold 700), Copyright 2016 The Inter Project Authors
-- font_regular.ttf — Inter (Medium 500), Copyright 2016 The Inter Project Authors
+- font.ttf         — Fredoka (Bold 700), Copyright 2021 The Fredoka Project Authors
+- font_regular.ttf — Fredoka (Medium 500), Copyright 2021 The Fredoka Project Authors
 
-These are the static TTFs from the Inter 4.1 release, the same typeface the
-CalmCards web app uses.
-
-Source: https://github.com/rsms/inter (license: https://openfontlicense.org)
+Source: https://fonts.google.com/specimen/Fredoka
