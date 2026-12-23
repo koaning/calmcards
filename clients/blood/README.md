@@ -20,6 +20,28 @@ What it does:
 > things out, not as the way you reach a production server. The client prints a reminder on
 > start when `CALMCARDS_URL` is `https://`, and shows one in its header.
 
+## Run it locally (quick start)
+
+On a Mac with Apple Silicon (macOS 15+), from the repository root:
+
+```bash
+xcode-select --install          # Clang, if you don't have it yet
+# Install Blood 0.0.19+: download, read, then run the installer from
+# https://github.com/anomalyco/blood (tools/install/install.sh); it installs into ~/.blood
+~/.blood/bin/blood --version    # blood 0.0.19 or newer
+make blood-demo                 # builds the client, starts the sample server, opens the window
+```
+
+The first build fetches the pinned Blood packages and takes a minute or so; later runs are quick.
+Press `Enter` to open "All due cards", `Space` to flip, `1`–`4` to rate, `F` to flag and `Esc`
+to quit. Closing the window also stops the sample server.
+
+To review your own cards instead, put `CALMCARDS_URL=https://your-server` and
+`CALMCARDS_API_KEY=...` (an API key from your profile page) in the repository's `.env`, then run
+`make blood`. `make test-blood` runs the headless tests; it needs no window.
+
+On Linux, see the window requirements below first (`make test-blood` works without them).
+
 ## Requirements
 
 - **Blood 0.0.19 or newer.** The scripts use `blood` from `PATH`, else `~/.blood/bin/blood`
