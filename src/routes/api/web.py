@@ -5,8 +5,6 @@ These endpoints power the dashboard and practice UI (see ``templates/cards.html`
 integer id, responses include preprocessed markdown for rendering, and auth is the user's
 login session. External integrations should use ``public_v1`` instead.
 """
-from datetime import UTC, datetime
-
 from flask import abort, jsonify, request
 from flask_login import current_user, login_required
 from sqlalchemy.orm import selectinload
@@ -15,8 +13,9 @@ from src.content.markdown import preprocess_markdown
 from src.extensions import db
 from src.models import Card
 from src.routes.api import api_bp
-from src.routes.api._shared import RATING_RANK, apply_card_filters, non_orphan_tags
+from src.routes.api._shared import non_orphan_tags
 from src.routes.card import delete_cards_for_user, get_or_create_tags, sweep_orphan_tags
+from src.routes.card_query import query_dashboard_cards
 from src.sanitize import sanitize_card_content
 
 
@@ -257,87 +256,11 @@ def api_create_card():
     })
 
 
-def _apply_card_sort(query):
-    """Apply the dashboard's card sort from request args (defaults to newest id first)."""
-    sort_by = request.args.get('sort_by', 'id')
-    sort_order = request.args.get('sort_order', 'desc')
-
-    if sort_by == 'next_due':
-        if sort_order == 'asc':
-            return query.order_by(Card.next_due.is_(None), Card.next_due.asc())
-        return query.order_by(Card.next_due.is_(None).desc(), Card.next_due.desc())
-    if sort_by == 'last_reviewed':
-        if sort_order == 'asc':
-            return query.order_by(Card.last_reviewed.is_(None), Card.last_reviewed.asc())
-        return query.order_by(Card.last_reviewed.is_(None).desc(), Card.last_reviewed.desc())
-    if sort_by == 'last_rating':
-        if sort_order == 'asc':
-            return query.order_by(Card.last_rating.is_(None), RATING_RANK.asc(), Card.id.asc())
-        return query.order_by(Card.last_rating.is_(None).desc(), RATING_RANK.desc(), Card.id.desc())
-    if sort_by == 'difficulty':
-        if sort_order == 'asc':
-            return query.order_by(Card.difficulty.asc().nullslast())
-        return query.order_by(Card.difficulty.desc().nullsfirst())
-    return query.order_by(Card.id.asc()) if sort_order == 'asc' else query.order_by(Card.id.desc())
-
-
 @api_bp.route('/cards')
 @login_required
 def api_cards():
     """JSON endpoint for fetching filtered/sorted cards (used by dashboard deck)."""
-    query = Card.query.filter_by(user_id=current_user.id)
-    query = apply_card_filters(query)
-    query = _apply_card_sort(query)
-
-    # Get total count before pagination
-    total = query.count()
-
-    # Count cards due for practice (due or never reviewed) — uses the same filters
-    now = datetime.now(UTC)
-    due_count = query.filter(
-        Card.next_due.is_(None) | (Card.next_due <= now)
-    ).count()
-
-    # Pagination
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', 50, type=int)
-    per_page = min(per_page, 200)  # cap
-    cards = query.options(selectinload(Card.tags)).offset((page - 1) * per_page).limit(per_page).all()
-
-    result = []
-    for card in cards:
-        due_str = None
-        if card.next_due:
-            nd = card.next_due if card.next_due.tzinfo else card.next_due.replace(tzinfo=UTC)
-            due_str = nd.isoformat()
-
-        last_reviewed_str = None
-        if card.last_reviewed:
-            lr = card.last_reviewed if card.last_reviewed.tzinfo else card.last_reviewed.replace(tzinfo=UTC)
-            last_reviewed_str = lr.isoformat()
-
-        result.append({
-            'id': card.id,
-            'front': preprocess_markdown(card.front),
-            'back': preprocess_markdown(card.back),
-            'front_raw': card.front,
-            'back_raw': card.back,
-            'tags': [t.name for t in card.tags],
-            'last_rating': card.last_rating,
-            'flagged': card.flagged,
-            'due_str': due_str,
-            'last_reviewed_str': last_reviewed_str,
-            'difficulty': card.difficulty,
-        })
-
-    return jsonify({
-        'cards': result,
-        'total': total,
-        'due_count': due_count,
-        'page': page,
-        'per_page': per_page,
-        'has_more': page * per_page < total,
-    })
+    return jsonify(query_dashboard_cards(current_user.id))
 
 
 @api_bp.route('/tags')

@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 
 {% block title %}CalmCards{% endblock %}
-{% block card_assets %}{% include "partials/card_renderer_head.html" %}{% endblock %}
+{% block card_assets %}
+{% include "partials/card_renderer_head.html" %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/card-content.css') }}">
+{% endblock %}
 
 {% block head %}
 <meta name="description" content="A personal spaced repetition flashcard app built with Flask, SQLite, and FSRS. One Linux server, one SQLite file, no external services.">
@@ -447,10 +450,6 @@ function landingDeck() {
 </script>
 
 <style>
-  html { color-scheme: light; }
-  html.dark { color-scheme: dark; }
-  [x-cloak] { display: none !important; }
-
   .deck {
     --card-h: 390px;
     position: relative;
@@ -613,5 +612,4 @@ function landingDeck() {
     .face-answer, .finish { animation: none; }
   }
 </style>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/card-content.css') }}">
 {% endblock %}

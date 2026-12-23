@@ -6,7 +6,7 @@ import pytest
 from bs4 import BeautifulSoup
 
 from src.models import Card, PracticeSession, SessionCardState, Tag
-from src.routes.practice import MAX_CARD_COUNT, MIN_CARD_COUNT
+from src.routes.practice import DEFAULT_CARD_COUNT, MAX_CARD_COUNT, MIN_CARD_COUNT
 
 
 def _make_card(db_session, user, *, front='c', back='b', next_due=None, flagged=False, tags=None):
@@ -376,6 +376,35 @@ def test_navbar_has_practice_link(app_context, logged_in_client, test_user):
     assert links['Practice'].rstrip('/') == '/practice'
     assert links['Cards View'].rstrip('/') == '/cards'
     assert links['Table View'].rstrip('/') == '/cards/?view=table'
+
+
+def test_practice_home_clamps_initial_run_count_and_renders_default_controls(
+    app_context, logged_in_client, test_user, db_session
+):
+    past = datetime.now(UTC) - timedelta(days=1)
+    _make_cards(db_session, test_user, DEFAULT_CARD_COUNT + 5, next_due=past, front_prefix='d')
+
+    response = logged_in_client.get('/practice')
+
+    assert response.status_code == 200
+    soup = _soup(response)
+    text = _page_text(response)
+    assert soup.find(attrs={'x-text': 'runCount'}).get_text(strip=True) == str(DEFAULT_CARD_COUNT)
+    assert f'{DEFAULT_CARD_COUNT + 5} due now' in text
+    assert f'{DEFAULT_CARD_COUNT + 5} total' in text
+
+    count_input = soup.find('input', id='card_count_input')
+    assert count_input is not None
+    assert count_input.get('value') == str(DEFAULT_CARD_COUNT)
+
+    mc_label = soup.find('label', attrs={'data-testid': 'multiple-choice-option'})
+    assert mc_label is not None
+    assert 'cursor-not-allowed' in mc_label.get('class', [])
+    assert 'opacity-60' in mc_label.get('class', [])
+    mc_checkbox = mc_label.find('input', attrs={'type': 'checkbox'})
+    assert mc_checkbox is not None
+    assert mc_checkbox.has_attr('disabled')
+    assert mc_checkbox.get('aria-disabled') == 'true'
 
 
 def test_practice_match_route_is_gone(app_context, logged_in_client, test_user, db_session):

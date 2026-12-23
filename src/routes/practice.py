@@ -151,7 +151,7 @@ def practice_home():
         new_count=new_count,
         flagged_count=flagged_count,
         total_count=len(card_rows),
-        quick_start_count=due_count + new_count,
+        quick_start_count=min(due_count + new_count, DEFAULT_CARD_COUNT),
         practice_cards_data=practice_cards_data,
         practice_now=now.isoformat(),
         tags=tags,

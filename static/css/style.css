@@ -1,3 +1,33 @@
+html {
+  color-scheme: light;
+  scrollbar-gutter: stable;
+}
+html.dark {
+  color-scheme: dark;
+}
+[x-cloak] {
+  display: none !important;
+}
+
+.theme-dark-only { display: none; }
+.dark .theme-light-only { display: none; }
+.dark .theme-dark-only { display: block; }
+
+/* Reserve deck + navigation + keyboard hints height before Alpine mounts the deck template. */
+.cards-deck-slot {
+  min-height: 380px;
+}
+@media (min-width: 640px) {
+  .cards-deck-slot {
+    min-height: 496px;
+  }
+}
+@media (min-width: 1024px) {
+  .cards-deck-slot {
+    min-height: 536px;
+  }
+}
+
 .card-content kbd {
   display: inline-block;
   padding: 0.25rem 0.5rem;

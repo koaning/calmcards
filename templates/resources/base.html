@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 
 {% block title %}{{ page_title or 'Docs' }} - CalmCards{% endblock %}
-{% block card_assets %}{% include "partials/card_renderer_head.html" %}{% endblock %}
+{% block card_assets %}
+{% include "partials/card_renderer_head.html" %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/card-content.css') }}">
+{% endblock %}
 
 {% block head %}
 <script>
@@ -89,8 +92,6 @@
 {% endblock %}
 
 {% block content %}
-{# After base.html's <style>, same as practice: see card-content.css. #}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/card-content.css') }}">
 <div class="w-full px-4 py-8 max-w-5xl mx-auto lg:grid lg:grid-cols-[220px_1fr] lg:gap-10 min-w-0">
 
   <nav class="lg:sticky lg:top-8 lg:self-start mb-6 lg:mb-0" aria-label="Docs">
