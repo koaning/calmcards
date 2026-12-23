@@ -1,4 +1,6 @@
-"""Regenerate the PNG/ICO favicons and app icons from ``static/icons/favicon.svg``.
+"""Regenerate the PNG/ICO favicons and app icons from ``static/icons/favicon.svg``,
+and the LÖVE client's logo PNGs from ``static/icons/icon-{white,black}.svg``
+(LÖVE cannot load SVG).
 
 Run with ``make build-icons`` (needs Playwright's Chromium: ``make install-e2e``).
 """
@@ -23,6 +25,12 @@ PNG_TARGETS = [
 ]
 ICO_SIZES = [16, 32, 48]
 
+LOVE_DIR = ICONS_DIR.parent.parent / "clients" / "love2d" / "lovegame"
+# (source SVG, size in px). The game draws at 1:1 pixels, so each size it uses
+# is rendered natively: downscaling a 128px PNG blurs the thin strokes.
+# 24 is the header pill, 48 the loading card, 128 the store cover art.
+LOVE_LOGOS = [("icon-white.svg", 24), ("icon-black.svg", 48), ("icon-black.svg", 128)]
+
 
 def render_png(page, svg: str, size: int) -> Image.Image:
     """Render ``svg`` at ``size`` x ``size`` with a transparent background."""
@@ -46,6 +54,12 @@ def main() -> None:
             print(f"wrote {name}")
         # Render each ICO size natively rather than downscaling one bitmap.
         ico_images = [render_png(page, svg, size) for size in ICO_SIZES]
+        for source, size in LOVE_LOGOS:
+            logo = (ICONS_DIR / source).read_text().split("?>", 1)[-1]
+            logo = logo.replace('width="100pt" height="100pt"', 'width="100" height="100"', 1)
+            name = source.replace("icon-", "logo-").replace(".svg", f"-{size}.png")
+            render_png(page, logo, size).save(LOVE_DIR / name, optimize=True)
+            print(f"wrote {name}")
         browser.close()
     largest = ico_images[-1]
     largest.save(

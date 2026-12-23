@@ -772,7 +772,7 @@ local function draw_images(images, cx, y, max_w, max_h)
   return y
 end
 
--- Top header: the CalmCards brand on the opening screens (pairing, loading,
+-- Top header: the CalmCards brand on the opening screens (setup, pairing, loading,
 -- deck menu) plus an offline/sync badge. Review screens draw no header; the
 -- card shows progress and status itself to save room.
 local function sync_status()
@@ -788,17 +788,17 @@ local function draw_header(w)
   local y = 14
   local rx = w - 18
 
-  if state.mode == 'tag_select' or state.mode == 'pair' or state.mode == 'loading' then
-    UI.draw_tile(18, y, 144, 34, {
+  if state.mode == 'tag_select' or state.mode == 'pair' or state.mode == 'loading' or state.mode == 'setup' then
+    love.graphics.setFont(menu_font)
+    UI.draw_tile(18, y, 54 + menu_font:getWidth('CalmCards'), 34, {
       radius = 6,
       lip_h = 4,
       fill = UI.COLORS.mario_red,
       lip = UI.COLORS.mario_red_lip,
       gloss = true,
     })
-    UI.draw_brand_icon(32, y + 7)
-    love.graphics.setFont(menu_font)
-    UI.print_shadow('CalmCards', 56, y + 6, UI.COLORS.white, UI.COLORS.mario_red_lip, 1.5)
+    UI.draw_logo(28, y + 3, 24, 'white')
+    UI.print_shadow('CalmCards', 58, y + 5, UI.COLORS.white, UI.COLORS.mario_red_lip, 1.5)
   end
 
   local status_text, status_bg = sync_status()
@@ -905,7 +905,9 @@ local function draw_card_tags(tags, x, y, max_width, right_x)
   return rows * 28 + 4
 end
 
-local function draw_centered_message(w, h, title, body, footer_items, is_victory)
+-- is_victory tops the message with a star; with_logo with the CalmCards logo
+-- (the loading screens).
+local function draw_centered_message(w, h, title, body, footer_items, is_victory, with_logo)
   local mx, my = 68, 96
   local mw, mh = w - 136, h - 178
   UI.draw_tile(mx, my, mw, mh, {
@@ -915,7 +917,7 @@ local function draw_centered_message(w, h, title, body, footer_items, is_victory
     lip = UI.COLORS.card_lip,
   })
 
-  local star_h = is_victory and 62 or 0
+  local star_h = (is_victory or with_logo) and 62 or 0
   local title_f = font_bold(28)
   local body_h = body and text_height(body_font, body, mw - 64) or 0
   local block_h = star_h + title_f:getHeight() + 26 + (body and (body_h + 6) or 0)
@@ -923,6 +925,9 @@ local function draw_centered_message(w, h, title, body, footer_items, is_victory
 
   if is_victory then
     UI.draw_star(mx + mw / 2, top_y + 22, 26)
+    top_y = top_y + star_h
+  elseif with_logo then
+    UI.draw_logo(mx + mw / 2 - 24, top_y, 48, 'black')
     top_y = top_y + star_h
   end
 
@@ -1093,7 +1098,7 @@ end
 local function draw_pairing(w, h)
   local host = host_of(config.url)
   if pair.status == 'requesting' then
-    draw_centered_message(w, h, 'Getting a pairing code…', 'Connecting to ' .. host, nil, false)
+    draw_centered_message(w, h, 'Getting a pairing code…', 'Connecting to ' .. host, nil, false, true)
     return
   elseif pair.status == 'expired' then
     draw_centered_message(w, h, 'Code expired',
@@ -1182,12 +1187,21 @@ local function draw_pairing(w, h)
     local dots = os.getenv('CALMCARDS_SCREENSHOT') and 3 or (math.floor(elapsed * 2) % 4)
     status, color = 'Waiting for approval' .. string.rep('.', dots), UI.COLORS.mario_green_lip
   end
-  love.graphics.setFont(small_font)
+  -- Status and countdown share one line; step the size down until both fit
+  -- (sized with all three dots so the font doesn't flicker as they animate).
+  local expires = 'Expires in ' .. format_countdown(remaining)
+  local widest = status:gsub('%.*$', '...')
+  local status_font = small_font
+  for _, size in ipairs({ 13, 12, 11 }) do
+    status_font = font_bold(size)
+    if status_font:getWidth(widest) + status_font:getWidth(expires) + 12 <= rw then break end
+  end
+  love.graphics.setFont(status_font)
   love.graphics.setColor(color)
   local sy = ty + th - pad - small_font:getHeight() - 4
   love.graphics.print(status, rx, sy)
   love.graphics.setColor(UI.COLORS.ink_dim)
-  love.graphics.printf('Expires in ' .. format_countdown(remaining), rx, sy, rw, 'right')
+  love.graphics.printf(expires, rx, sy, rw, 'right')
 
   draw_footer(w, h, with_server_pill({
     { kind = 'pill', key = 'SELECT', label = 'Quit' },
@@ -1204,7 +1218,7 @@ local function draw_setup(w, h)
       'url = https://cards.example.com', footer, false)
     return
   elseif not setup.qr then
-    draw_centered_message(w, h, 'Starting setup…', 'Opening a setup page on this device.', footer, false)
+    draw_centered_message(w, h, 'Starting setup…', 'Opening a setup page on this device.', footer, false, true)
     return
   end
 
@@ -1501,7 +1515,7 @@ function love.draw()
   UI.draw_backdrop(w, h, elapsed)
 
   if state.mode == 'loading' then
-    draw_centered_message(w, h, 'Loading cards…', 'Connecting to CalmCards', nil, false)
+    draw_centered_message(w, h, 'Loading cards…', 'Connecting to CalmCards', nil, false, true)
   elseif state.mode == 'pair' and pair then
     draw_pairing(w, h)
   elseif state.mode == 'unpair_confirm' then

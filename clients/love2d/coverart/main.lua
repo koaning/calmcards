@@ -60,14 +60,28 @@ local function back_card(cx, cy, w, h, angle, tint)
   love.graphics.pop()
 end
 
--- The front card carries the name as a wordmark, centred on the card.
+local logo
+-- The web app's logo (rendered to PNG by scripts/build_icons.py), size units wide.
+local function draw_logo(x, y, size)
+  if not logo then
+    logo = love.graphics.newImage(love.image.newImageData(file_data(game .. 'logo-black-128.png', 'logo.png')),
+      { mipmaps = true })
+    logo:setMipmapFilter('linear')
+  end
+  love.graphics.setColor(1, 1, 1)
+  love.graphics.draw(logo, x, y, 0, size / logo:getWidth(), size / logo:getHeight())
+end
+
+-- The front card carries the logo above the name, centred on the card.
 local function front_card(x, y, w, h)
   local C = UI.COLORS
   UI.draw_tile(x, y, w, h, { radius = 14, lip_h = 5, fill = C.card, lip = C.card_lip, border = C.card_border })
 
-  local size = 36
+  local size, logo_size, gap = 32, 40, 4
   local tw, th = width('CalmCards', size), font('font.ttf', size):getHeight() / S
-  text('CalmCards', x + (w - tw) / 2, y + (h - th) / 2, size, C.ink, { shadow = C.card_lip, shadow_offset = 2 })
+  local top = y + (h - logo_size - gap - th) / 2
+  draw_logo(x + (w - logo_size) / 2, top, logo_size)
+  text('CalmCards', x + (w - tw) / 2, top + logo_size + gap, size, C.ink, { shadow = C.card_lip, shadow_offset = 2 })
 end
 
 local function rating_row(y)

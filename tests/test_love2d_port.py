@@ -227,3 +227,26 @@ def test_love_client_reads_the_dpad_as_a_stick():
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "all pad-direction checks passed" in result.stdout
+
+
+def test_love_client_bundles_every_logo_it_draws():
+    """Each UI.draw_logo(x, y, size, variant) call needs logo-<variant>-<size>.png (from make build-icons)."""
+    import re
+
+    game = Path(__file__).parents[1] / "clients" / "love2d" / "lovegame"
+    calls = re.findall(r"draw_logo\([^)]*?,\s*(\d+),\s*'(\w+)'\)", (game / "main.lua").read_text())
+    assert calls, "main.lua should draw the logo"
+    for size, variant in calls:
+        png = game / f"logo-{variant}-{size}.png"
+        assert png.exists(), f"missing {png.name}; run make build-icons"
+        width, height = struct.unpack(">II", png.read_bytes()[16:24])
+        assert (width, height) == (int(size), int(size)), png.name
+    assert (game / "logo-black-128.png").exists(), "the store cover art draws logo-black-128.png"
+
+
+def test_love_client_fonts_are_inter():
+    game = Path(__file__).parents[1] / "clients" / "love2d" / "lovegame"
+    for name in ("font.ttf", "font_regular.ttf"):
+        # The name table stores the copyright as UTF-16BE.
+        assert "The Inter Project Authors".encode("utf-16-be") in (game / name).read_bytes(), name
+    assert "Inter" in (game / "FONTS_LICENSE.txt").read_text()
