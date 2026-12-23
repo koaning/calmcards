@@ -1,0 +1,142 @@
+/// The CalmCards `/api/v1` calls the client makes. Everything needs only `http.Client`, so tests
+/// run it under `http.Client.Stub` with no sockets.
+namespace calmcards_blood
+
+pub const USER_AGENT: str = "calmcards-blood/0.1"
+/// Device images are at most 640x480; this leaves room for any PNG/JPEG the server sends.
+pub const MAX_IMAGE_BYTES: u64 = 8_388_608
+
+/// What went wrong talking to the server, in words a person can act on.
+@derive(Eq, Show)
+pub enum ApiError {
+    /// 401: the API key is missing, wrong or revoked.
+    Unauthorized
+    /// Any other non-2xx answer, with the server's `{"error": ...}` message when it sent one.
+    HttpStatus { status: u16, message: str }
+    /// No answer: DNS, connect, TLS, timeout.
+    Network { detail: str }
+    /// An answer we could not read.
+    Decode { detail: str }
+    /// An image hash or image body we will not use.
+    InvalidImage { detail: str }
+}
+
+pub fn ApiError.message(e: ApiError) -> str {
+    match e {
+        .Unauthorized => "The server refused the API key (401). Check CALMCARDS_API_KEY."
+        .HttpStatus { status, message } => if message.is_empty() { "The server answered $status." } else { "$message ($status)" }
+        .Network { detail } => "Could not reach the server: $detail"
+        .Decode { detail } => "Unexpected answer from the server: $detail"
+        .InvalidImage { detail } => "Image unavailable: $detail"
+    }
+}
+
+/// RGBA8 pixels ready for `ui.Window.upload_image`.
+@derive(Eq, Show)
+pub struct DecodedImage {
+    pub w: u32
+    pub h: u32
+    pub rgba: Vec<u8>
+}
+
+priv fn new_request(cfg: Config, method: http.Method, path: str, accept: str) -> http.ClientRequest fails { ApiError } {
+    let url = "${cfg.base_url}$path"
+    try {
+        let req = http.ClientRequest.new(method, url)
+            .with_header("Accept", accept)?
+            .with_header("User-Agent", USER_AGENT)?
+        match cfg.api_key {
+            .Some(key) => req.with_bearer(key)?
+            .None => req
+        }
+    } catch {
+        err => fail ApiError.Network { detail: "invalid request header (${std.text.show(err)})" }
+    }
+}
+
+/// The server's `{"error": "..."}` message, or the start of the body.
+pub fn error_message(body: [u8]) -> str {
+    let text = std.text.from_utf8_slice(body) ?? ""
+    let parsed = std.json.decode<ErrorBody>(text) ?? ErrorBody {}
+    if !parsed.error.is_empty() { return parsed.error }
+    let trimmed = text.trim()
+    if trimmed.len() > 200 || trimmed.starts_with("<") { "" } else { trimmed }
+}
+
+priv fn send(move req: http.ClientRequest) -> http.ClientResponse needs { http.Client } fails { ApiError } {
+    let resp = try { http.Client.execute(req)? } catch {
+        err => fail ApiError.Network { detail: err.describe() }
+    }
+    if resp.status == 401 { fail ApiError.Unauthorized }
+    if !resp.is_ok() { fail ApiError.HttpStatus { status: resp.status, message: error_message(resp.bytes()) } }
+    resp
+}
+
+priv fn decode_json<T: std.Json>(resp: http.ClientResponse) -> T fails { ApiError } {
+    try { resp.json<T>()? } catch {
+        err => fail ApiError.Decode { detail: err.describe() }
+    }
+}
+
+/// `GET /api/v1/tags.json`: the user's tags.
+pub fn fetch_tags(cfg: Config) -> Vec<str> needs { http.Client } fails { ApiError } {
+    let resp = send(new_request(cfg, http.Method.Get, "/api/v1/tags.json", "application/json")?)?
+    decode_json<TagsResponse>(resp)?.tags
+}
+
+/// The due-cards path for `tag` (`""` is every due card).
+pub fn due_path(cfg: Config, tag: str) -> str {
+    let path = "/api/v1/review/due.json?skip_browser=1&limit=${cfg.limit}"
+    if !tag.is_empty() { path.push("&tags=${percent_encode(tag)}") }
+    path
+}
+
+/// `GET /api/v1/review/due.json` for `tag`, minus any card that needs a browser.
+pub fn fetch_due(cfg: Config, tag: str) -> DueResponse needs { http.Client } fails { ApiError } {
+    let resp = send(new_request(cfg, http.Method.Get, due_path(cfg, tag), "application/json")?)?
+    let due = decode_json<DueResponse>(resp)?
+    let kept = without_browser_cards(due.cards.view_of())
+    DueResponse { cards: kept, due_total: due.due_total, new_total: due.new_total, skipped_total: due.skipped_total }
+}
+
+/// `POST /api/v1/review/<card_uuid>.json` with `{"rating": ...}`.
+pub fn rate_card(cfg: Config, card_uuid: str, rating: Rating) needs { http.Client } fails { ApiError } {
+    let req = new_request(cfg, http.Method.Post, "/api/v1/review/${percent_encode(card_uuid)}.json", "application/json")?
+    let _ = send(req.with_json(review_request(rating)))?
+}
+
+/// `PATCH /api/v1/cards/<card_uuid>.json` with `{"flagged": ...}`.
+pub fn set_flag(cfg: Config, card_uuid: str, flagged: bool) needs { http.Client } fails { ApiError } {
+    let req = new_request(cfg, http.Method.Patch, "/api/v1/cards/${percent_encode(card_uuid)}.json", "application/json")?
+    let _ = send(req.with_json(FlagRequest { flagged }))?
+}
+
+/// Whether `hash` is a media hash: 64 lowercase hex digits.
+pub fn is_media_hash(hash: str) -> bool {
+    if hash.len() != 64 { return false }
+    for i in 0..64 {
+        let b = hash.byte(i)
+        if !((b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')) { return false }
+    }
+    true
+}
+
+/// Decodes a PNG/JPEG/GIF/WebP body into RGBA8.
+pub fn decode_image_bytes(bytes: [u8]) -> DecodedImage fails { ApiError } {
+    let img = try { image.decode(bytes, image.Caps.default())? } catch {
+        err => fail ApiError.InvalidImage { detail: "could not decode (${std.text.show(err)})" }
+    }
+    let expected = img.w.to_u64() * img.h.to_u64() * 4
+    if img.w == 0 || img.h == 0 || img.pixels.len() != expected {
+        fail ApiError.InvalidImage { detail: "unexpected pixel layout" }
+    }
+    DecodedImage { w: img.w, h: img.h, rgba: move img.pixels }
+}
+
+/// `GET /api/v1/media/<hash>?variant=device`, decoded to RGBA8.
+pub fn fetch_image(cfg: Config, hash: str) -> DecodedImage needs { http.Client } fails { ApiError } {
+    if !is_media_hash(hash) { fail ApiError.InvalidImage { detail: "not a media hash" } }
+    let req = new_request(cfg, http.Method.Get, "/api/v1/media/$hash?variant=device", "image/png, image/jpeg, image/*")?
+    let resp = send(req.with_max_response_bytes(MAX_IMAGE_BYTES))?
+    decode_image_bytes(resp.bytes())?
+}

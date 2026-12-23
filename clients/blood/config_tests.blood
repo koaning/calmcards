@@ -1,0 +1,59 @@
+namespace calmcards_blood
+
+fn env(pairs: [(str, str)]) -> std.sys.EnvMap {
+    std.sys.EnvMap.from(pairs) ?? std.sys.EnvMap.empty()
+}
+
+test "demo url wins and needs no key" {
+    provide { std.sys.Env.Fixed(env([("CALMCARDS_DEMO_URL", "http://127.0.0.1:18082/"), ("CALMCARDS_URL", "https://cards.example"), ("CALMCARDS_API_KEY", "rc_x")])) } {
+        let .Some(cfg) = config_from_env() else { assert false; return }
+        assert cfg.base_url == "http://127.0.0.1:18082"
+        assert cfg.api_key is .None
+        assert cfg.is_demo
+        assert cfg.limit == 20
+    }
+}
+
+test "server url with api key, tags and trailing slash" {
+    provide { std.sys.Env.Fixed(env([("CALMCARDS_URL", "https://cards.example//"), ("CALMCARDS_API_KEY", "rc_secret"), ("CALMCARDS_TAGS", "spanish"), ("CALMCARDS_LIMIT", "50")])) } {
+        let .Some(cfg) = config_from_env() else { assert false; return }
+        assert cfg.base_url == "https://cards.example"
+        assert cfg.api_key == .Some("rc_secret")
+        assert cfg.tags == "spanish"
+        assert cfg.limit == 50
+        assert !cfg.is_demo
+        assert is_https(cfg.base_url)
+    }
+}
+
+test "an empty demo url falls through to the server url" {
+    provide { std.sys.Env.Fixed(env([("CALMCARDS_DEMO_URL", ""), ("CALMCARDS_URL", "http://localhost:5000")])) } {
+        let .Some(cfg) = config_from_env() else { assert false; return }
+        assert cfg.base_url == "http://localhost:5000" && !cfg.is_demo && cfg.api_key is .None
+        assert !is_https(cfg.base_url)
+    }
+}
+
+test "missing url gives no config" {
+    provide { std.sys.Env.Fixed(env([("CALMCARDS_API_KEY", "rc_secret")])) } {
+        assert config_from_env() is .None
+    }
+}
+
+test "limit is clamped to 1..=200" {
+    assert parse_limit("") == 20
+    assert parse_limit("abc") == 20
+    assert parse_limit("0") == 1
+    assert parse_limit(" 7 ") == 7
+    assert parse_limit("500") == 200
+    assert parse_limit("99999999999999999999999") == 200
+}
+
+test "percent encoding keeps unreserved characters" {
+    assert percent_encode("spanish") == "spanish"
+    assert percent_encode("a b,c/d") == "a%20b%2Cc%2Fd"
+    assert percent_encode("café") == "caf%C3%A9"
+    assert percent_encode("x-y_z.~") == "x-y_z.~"
+    assert strip_trailing_slash("http://h/") == "http://h"
+    assert is_https("HTTPS://x") && !is_https("http://x")
+}

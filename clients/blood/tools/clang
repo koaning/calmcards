@@ -1,0 +1,22 @@
+#!/bin/sh
+# Linux compiler shim for Blood 0.0.19 (used by blood-env.sh, never on macOS/Windows).
+#
+# pkg/ui's Linux host emits `.deplibs` records with a one-line inline-asm directive when the
+# Wayland/XCB/wgpu headers are installed, but Blood compiles package C sources with
+# -fno-gnu-inline-asm, so `blood test`/`blood build` fail on exactly the machines that can open
+# a window. This swaps that one flag back and runs the real compiler ($BLOOD_REAL_CC).
+# The file is named `clang` on purpose: Blood picks its toolchain flavour from the name.
+real=${BLOOD_REAL_CC:-}
+if [ -z "$real" ]; then
+    echo "calmcards-blood: BLOOD_REAL_CC is not set for the clang shim" >&2
+    exit 1
+fi
+for arg in "$@"; do
+    shift
+    if [ "$arg" = "-fno-gnu-inline-asm" ]; then
+        set -- "$@" -fgnu-inline-asm
+    else
+        set -- "$@" "$arg"
+    fi
+done
+exec "$real" "$@"

@@ -1,0 +1,39 @@
+namespace calmcards_blood
+
+/// Runs the real client against `clients/love2d/demo_server.py` over loopback HTTP when
+/// `CALMCARDS_LOOPBACK_URL` points at one (`tests/test_blood_client.py` does); otherwise it
+/// only checks that the variable is absent.
+test "loopback: the real HTTP client talks to the demo server" {
+    provide {
+        std.sys.Host
+        std.tasks.Tasks = std.tasks.PoolTasks
+        http.DnsLookup
+        http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true })
+    } {
+        let url = std.sys.Env.var_non_empty("CALMCARDS_LOOPBACK_URL")
+        let cfg = Config { base_url: strip_trailing_slash(url.clone() ?? ""), is_demo: true }
+        // The demo server is plain HTTP on loopback, which ClientFetch only allows when asked.
+        assert !is_https(cfg.base_url)
+        if url.is_none() { return }
+        let tags = try fetch_tags(cfg)
+        let .Ok(names) = move tags else { assert false; return }
+        assert names.contains("images")
+        let due = try fetch_due(cfg, "images")
+        let .Ok(deck) = move due else { assert false; return }
+        assert deck.cards.len() == 1 && deck.cards[0].card_uuid == "demo-image"
+        let front = card_side_images(deck.cards[0], "front")
+        assert front.len() == 1
+        let img = try fetch_image(cfg, front[0].hash)
+        let .Ok(pixels) = move img else { assert false; return }
+        assert pixels.w == front[0].width && pixels.h == front[0].height
+        assert pixels.rgba.len() == pixels.w.to_u64() * pixels.h.to_u64() * 4
+        assert (try set_flag(cfg, "demo-fsrs", true)).is_ok()
+        assert (try set_flag(cfg, "demo-fsrs", false)).is_ok()
+        assert (try rate_card(cfg, "demo-offline", .Good)).is_ok()
+        let missing = try rate_card(cfg, "no-such-card", .Good)
+        assert missing.err() == .Some(ApiError.HttpStatus { status: 404, message: "Card not found" })
+        let after = try fetch_due(cfg, "")
+        let .Ok(rest) = move after else { assert false; return }
+        for c in rest.cards { assert c.card_uuid != "demo-offline" }
+    }
+}

@@ -1,0 +1,123 @@
+# CalmCards Blood desktop client (experimental)
+
+A native desktop review client for CalmCards written in [Blood](https://github.com/anomalyco/blood),
+on `pkg/ui` (window and drawing), `pkg/http` (the `/api/v1` calls) and `pkg/image` (decoding card
+images). It is an exploration of Blood, not a replacement for the web app or the
+[LÖVE client](../love2d/README.md).
+
+What it does:
+
+- lists your tags ("All due cards" first) and opens a deck of due cards;
+- shows each card's front, then its back, with `**bold**` spans in bold and the card's hosted
+  images (`/api/v1/media/<hash>?variant=device`) above the text;
+- rates cards Again / Hard / Good / Easy (FSRS on the server); Again puts the card back at the
+  end of this session, like the LÖVE client;
+- flags and unflags cards;
+- leaves out cards that need a browser (maths, chord diagrams, raw HTML) and says how many.
+
+> [!WARNING]
+> HTTPS goes through Blood's own `pkg/tls`, which is **pre-alpha and unaudited**. Use it to try
+> things out, not as the way you reach a production server. The client prints a reminder on
+> start when `CALMCARDS_URL` is `https://`, and shows one in its header.
+
+## Requirements
+
+- **Blood 0.0.19 or newer.** The scripts use `blood` from `PATH`, else `~/.blood/bin/blood`
+  (override with `BLOOD_BIN`).
+- **Clang 16 or newer** for native builds. When `BLOOD_CC` is unset the scripts pick `clang`, or
+  else the newest of `clang-19`, `clang-18`, `clang-17`, `clang-16`.
+- **To open a window:**
+  - macOS on Apple Silicon (Metal/AppKit) and Windows (D3D12/Win32) work out of the box.
+  - Linux needs Wayland or X11, [`wgpu-native`](https://github.com/gfx-rs/wgpu-native) (v29, in
+    `/usr/local/{include/webgpu,lib}`), a Vulkan driver, and HarfBuzz, FreeType and Fontconfig
+    (plus their `-dev` headers, and `libxkbcommon`/`libxcb`/`libwayland` dev packages). Without
+    them `blood build` still succeeds, since `pkg/ui` marks those libraries optional, but the
+    window cannot open.
+- **Tests need none of that:** `make test-blood` runs everything headless (no window, no GPU, no
+  network) on any platform Blood supports.
+
+### Linux compiler shim
+
+On Linux the scripts run Clang through [`tools/clang`](tools/clang). When the desktop headers
+are installed, `pkg/ui`'s Linux host records its libraries with a one-line inline-asm directive,
+but Blood 0.0.19 compiles package C code with `-fno-gnu-inline-asm`, so the build fails on exactly
+the machines that can show a window. The shim swaps that one flag back. It is used only through
+`make` and the scripts here; running `blood` by hand on such a machine needs
+`BLOOD_REAL_CC=clang-19 BLOOD_CC=$PWD/tools/clang`.
+
+## Running
+
+Against the local demo server (the same sample cards as `make love-demo`, including two card
+images; no account needed):
+
+```bash
+make blood-demo          # DEMO_PORT=18082 by default
+```
+
+Against your server, with the settings in the environment or the gitignored `.env`:
+
+```bash
+make blood
+```
+
+Both build `clients/blood/calmcards-blood` (gitignored) and start it.
+
+| Variable | Meaning |
+|---|---|
+| `CALMCARDS_URL` | Your server, e.g. `https://cards.example.com` (a trailing `/` is fine). |
+| `CALMCARDS_API_KEY` | An API key from your profile page (sent as `Authorization: Bearer`). |
+| `CALMCARDS_TAGS` | A tag to preselect in the deck list. |
+| `CALMCARDS_LIMIT` | Cards per deck, 1 to 200 (default 20). |
+| `CALMCARDS_DEMO_URL` | Set by `run-demo.sh`: use this demo server, without a key. Wins over `CALMCARDS_URL`. |
+
+With neither URL set the client opens on a screen that explains this.
+
+## Keys
+
+| Screen | Keys |
+|---|---|
+| Decks | `↑`/`↓` choose, `Enter`/`Space` open (or click), `R` refresh, `Esc` quit |
+| Card front | `Space`/`Enter` show the answer, `F` flag, `R`/`Backspace`/`Esc` back to the decks |
+| Card back | `1` Again, `2` Hard, `3` Good, `4` Easy; `←`/`→` move the selection (Good first), `Space`/`Enter` rate; `F`, `R` as above |
+| All caught up | `Enter`/`Space`/`R` choose another deck, or click Check again |
+| Error | `Enter`/`Space` retry, `R`/`Backspace` back to the decks (once tags loaded), `Esc` quit |
+
+A rating or flag that fails to save shows a banner over the card instead of leaving the review.
+
+## Card images
+
+Images listed in a card's `images` are downloaded as the device variant (at most 640x480) on a
+background worker, decoded there with `pkg/image`, and uploaded to the GPU when they arrive. Until
+then the card shows a box of the image's final size with "Loading image...", so the text doesn't
+jump; an image that cannot be loaded shows "Image unavailable". The current and the next card's
+images are kept; textures are released when you move past a card, change decks or quit. Images sit
+on a framed mat so white-background diagrams stay visible on the dark card.
+
+## How it is put together
+
+| File | What it does |
+|---|---|
+| `config.blood` | Environment settings, URL percent-encoding, HTTPS detection |
+| `model.blood` | `std.Json` shapes for `/api/v1`, side text and image helpers |
+| `api.blood` | `fetch_tags`, `fetch_due`, `rate_card`, `set_flag`, `fetch_image` over `http.Client`, with `ApiError` |
+| `rich_text.blood` | `**bold**` parsing, word wrap, `fit_image_size` |
+| `worker.blood` | Background worker: `NetReq` in, `NetEvent` out over `std.sync.Channel` |
+| `app.blood` | The session state machine (`Screen`, `Msg`, `update`, image table) |
+| `view.blood` | The `pkg/ui` screens |
+| `main.blood` | Wires the host, worker and `ui.app.Runner`; GPU uploads and releases |
+
+The UI thread never waits on the network: `update` queues requests, `main` hands them to the
+worker, and while any are in flight a 30 ms timer wakes the loop to collect the answers (when
+nothing is in flight the client sleeps until you press a key).
+
+## Tests
+
+```bash
+make test-blood          # blood check, blood test, blood lint (headless)
+```
+
+`*_tests.blood` cover config parsing, JSON decoding (real and demo payloads), bold parsing and
+wrapping, image sizing, the API client under `http.Client.Stub` (headers, query encoding, PNG
+decoding, error mapping), the worker, and the screens rendered headless with keyboard and button
+flows. `loopback_tests.blood` talks to a real `demo_server.py` when `CALMCARDS_LOOPBACK_URL` is set;
+`tests/test_blood_client.py` does that as part of `make test` when Blood is installed.

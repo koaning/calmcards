@@ -1,0 +1,133 @@
+namespace calmcards_blood
+
+priv const HASH: str = "0f343b0931126a20f133d67c2b018a3b5b9d0d1b6a0f8f6c2c87d6e6c3a1b2c4"
+
+fn server_cfg() -> Config {
+    Config { base_url: "https://cards.example", api_key: .Some("rc_secret"), limit: 30 }
+}
+
+fn demo_cfg() -> Config {
+    Config { base_url: "http://127.0.0.1:18082", is_demo: true }
+}
+
+/// A 2x1 PNG: one opaque red pixel, one half-transparent blue one.
+fn tiny_png() -> Vec<u8> {
+    let src = image.Image { w: 2, h: 1, pixels: [255, 0, 0, 255, 0, 0, 255, 128] }
+    image.png_encode(src) ?? []
+}
+
+fn api_err<T>(move r: Result<T, ApiError>) -> ApiError {
+    match move r {
+        .Ok(_) => ApiError.Decode { detail: "expected a failure" }
+        .Err(e) => e
+    }
+}
+
+test "fetch_tags sends the bearer key and reads the tags" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get("/api/v1/tags.json", 200, r#"{"tags": ["spanish", "maths"]}"#)
+        let tags = fetch_tags(server_cfg()) ?? []
+        assert tags.len() == 2 && tags[0] == "spanish"
+        let seen = http.ClientStubCtrl.requests()
+        assert seen.len() == 1
+        assert seen[0].url == "https://cards.example/api/v1/tags.json"
+        assert seen[0].headers.get("Authorization") == .Some("Bearer rc_secret")
+        assert seen[0].headers.get("Accept") == .Some("application/json")
+        assert seen[0].headers.get("User-Agent") == .Some("calmcards-blood/0.1")
+    }
+}
+
+test "the demo config sends no authorization header" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get("/api/v1/tags.json", 200, r#"{"tags": []}"#)
+        let tags = fetch_tags(demo_cfg()) ?? ["x"]
+        assert tags.len() == 0
+        let seen = http.ClientStubCtrl.requests()
+        assert seen[0].url == "http://127.0.0.1:18082/api/v1/tags.json"
+        assert seen[0].headers.get("Authorization") is .None
+    }
+}
+
+test "fetch_due asks to skip browser cards, encodes the tag and drops browser cards" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get("/api/v1/review/due.json", 200, r#"{"cards": [{"card_uuid": "a", "front_text": "Q"}, {"card_uuid": "b", "needs_browser": true}], "due_total": 2, "new_total": 0, "skipped_total": 3}"#)
+        let due = fetch_due(server_cfg(), "verbs, irregular") ?? DueResponse {}
+        assert due.cards.len() == 1 && due.cards[0].card_uuid == "a"
+        assert due.due_total == 2 && due.skipped_total == 3
+        let all = fetch_due(server_cfg(), "") ?? DueResponse {}
+        assert all.cards.len() == 1
+        let seen = http.ClientStubCtrl.requests()
+        assert seen[0].url == "https://cards.example/api/v1/review/due.json?skip_browser=1&limit=30&tags=verbs%2C%20irregular"
+        assert seen[1].url == "https://cards.example/api/v1/review/due.json?skip_browser=1&limit=30"
+        assert seen[0].headers.get("Authorization") == .Some("Bearer rc_secret")
+    }
+}
+
+test "rate_card posts the rating and set_flag patches the card" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_post("/api/v1/review/demo%20card.json", 200, r#"{"card": {}}"#)
+        http.ClientStubCtrl.on_patch("/api/v1/cards/demo%20card.json", 200, r#"{"card": {}}"#)
+        let rated = try rate_card(server_cfg(), "demo card", .Hard)
+        assert rated.is_ok()
+        let flagged = try set_flag(server_cfg(), "demo card", true)
+        assert flagged.is_ok()
+        let seen = http.ClientStubCtrl.requests()
+        assert seen.len() == 2
+        assert seen[0].method == http.Method.Post
+        assert seen[0].body == http.ClientBody.Json { data: r#"{"rating":"Hard"}"# }
+        assert seen[1].method == http.Method.Patch
+        assert seen[1].url == "https://cards.example/api/v1/cards/demo%20card.json"
+        assert seen[1].body == http.ClientBody.Json { data: r#"{"flagged":true}"# }
+    }
+}
+
+test "fetch_image downloads the device variant and decodes it to RGBA" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_bytes(http.Method.Get, http.StubMatch.Exact { path: "/api/v1/media/$HASH" }, 200, tiny_png())
+        let img = fetch_image(server_cfg(), HASH) ?? DecodedImage { w: 0, h: 0, rgba: [] }
+        assert img.w == 2 && img.h == 1
+        assert img.rgba.len() == 8
+        assert img.rgba[0] == 255 && img.rgba[3] == 255
+        assert img.rgba[6] == 255 && img.rgba[7] == 128
+        let seen = http.ClientStubCtrl.requests()
+        assert seen[0].url == "https://cards.example/api/v1/media/$HASH?variant=device"
+        assert seen[0].max_response_bytes >= 6_291_456
+    }
+}
+
+test "fetch_image refuses bad hashes without a request and reports undecodable bodies" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_bytes(http.Method.Get, http.StubMatch.Prefix { prefix: "/api/v1/media/" }, 200, std.bytes.of_str("not an image"))
+        assert api_err(try fetch_image(server_cfg(), "../etc/passwd")) is .InvalidImage { .. }
+        assert api_err(try fetch_image(server_cfg(), "0F343B0931126A20F133D67C2B018A3B5B9D0D1B6A0F8F6C2C87D6E6C3A1B2C4")) is .InvalidImage { .. }
+        assert http.ClientStubCtrl.request_count() == 0
+        assert api_err(try fetch_image(server_cfg(), HASH)) is .InvalidImage { .. }
+        assert is_media_hash(HASH) && !is_media_hash("abc")
+    }
+}
+
+test "http errors map to ApiError" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get("/api/v1/tags.json", 401, r#"{"error": "Invalid API key"}"#)
+        http.ClientStubCtrl.on_get("/api/v1/review/due.json", 500, "<html>boom</html>")
+        http.ClientStubCtrl.on_post("/api/v1/review/gone.json", 404, r#"{"error": "Card not found"}"#)
+        http.ClientStubCtrl.on_error(http.Method.Patch, http.StubMatch.Any, http.RequestError.Connect { detail: "connection refused" })
+        assert api_err(try fetch_tags(server_cfg())) == .Unauthorized
+        let e500 = api_err(try fetch_due(server_cfg(), ""))
+        assert e500 == .HttpStatus { status: 500, message: "" }
+        assert e500.message() == "The server answered 500."
+        let e404 = api_err(try rate_card(server_cfg(), "gone", .Good))
+        assert e404 == .HttpStatus { status: 404, message: "Card not found" }
+        assert e404.message() == "Card not found (404)"
+        let net = api_err(try set_flag(server_cfg(), "x", false))
+        assert net is .Network { .. }
+        assert net.message().starts_with("Could not reach the server")
+    }
+}
+
+test "a garbled due.json is a decode error" {
+    provide { http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get("/api/v1/review/due.json", 200, "{not json")
+        assert api_err(try fetch_due(demo_cfg(), "")) is .Decode { .. }
+    }
+}

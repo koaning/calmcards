@@ -178,3 +178,18 @@ A self-contained demo with three sample cards needs no server at all:
 ```bash
 make love-demo
 ```
+
+### Blood desktop client (experimental)
+
+[`clients/blood`](clients/blood) is a native desktop review client written in
+[Blood](https://github.com/anomalyco/blood): pick a tag, flip cards (with
+**bold** text and card images), rate them and flag them, all from the keyboard.
+It needs Blood 0.0.19+ and Clang 16+; try it against the same sample cards with:
+
+```bash
+make blood-demo
+```
+
+`make blood` runs it against `CALMCARDS_URL`. Blood's TLS is pre-alpha and
+unaudited, so don't rely on it for production HTTPS. See the
+[client guide](clients/blood/README.md) for platform requirements and keys.

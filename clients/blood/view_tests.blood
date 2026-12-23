@@ -1,0 +1,249 @@
+namespace calmcards_blood
+
+priv const H1: str = "1111111111111111111111111111111111111111111111111111111111111111"
+priv const H2: str = "2222222222222222222222222222222222222222222222222222222222222222"
+
+fn demo_config() -> Config { Config { base_url: "http://127.0.0.1:18082", is_demo: true } }
+
+fn demo_due() -> DueResponse {
+    DueResponse {
+        cards: [
+            ReviewCard {
+                card_uuid: "demo-image"
+                front_text: .Some("Which **planet** is this?")
+                back_text: .Some("**Saturn**: the ringed one.\nAbout **nine times** wider than Earth.")
+                images: [CardImage { side: "front", hash: H1, width: 640, height: 400 }, CardImage { side: "back", hash: H2, width: 420, height: 170 }]
+                tags: ["demo", "images"]
+            },
+            ReviewCard { card_uuid: "demo-ssh", front_text: .Some("Q2"), back_text: .Some("A2"), tags: ["demo"], flagged: true },
+        ]
+        due_total: 2
+        skipped_total: 1
+    }
+}
+
+/// Tags loaded, then the demo deck opened.
+fn reviewing() -> App {
+    let s = App.start(.Some(demo_config()))
+    s.apply(.TagsLoaded { gen: s.gen, result: .Ok(["demo", "images"]) })
+    s.load_deck("demo")
+    s.apply(.DueLoaded { gen: s.gen, result: .Ok(demo_due()) })
+    s
+}
+
+fn on(mut s: App, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let cmds = move c
+    update(mut s, move m, mut cmds)
+    cmds
+}
+
+/// Redraws after a change made outside `input_with` (worker events, direct edits).
+fn redraw(mut w: ui.Scene<Msg>, mut sh: ui.Window, s: App) {
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_app)
+}
+
+fn sheet_img(side: str, i: u64) -> ui.Id {
+    ui.key("root").child("sheet-scroll").child("sheet-wrap").child("sheet").child("img-$side-$i")
+}
+
+/// Draws `s` once into a fresh headless window and checks it encoded without a GPU error.
+fn renders_clean(s: App) -> bool {
+    let w = ui.Scene.open<Msg>(256, 960.0, 760.0)
+    let sh = ui.Window.headless(.Dark)
+    redraw(mut w, mut sh, s)
+    let ok = sh.core.gpu.error is .None && sh.core.fb.runs.len() > 0
+    w.close()
+    ok
+}
+
+test "every screen lays out and encodes cleanly" {
+    assert renders_clean(App.start(.None))
+    let loading = App.start(.Some(demo_config()))
+    assert loading.screen == .Loading { label: "Loading tags…" }
+    assert renders_clean(loading)
+    let s = reviewing()
+    assert s.screen == .Front && renders_clean(s)
+    s.screen = .Back
+    assert renders_clean(s)
+    s.screen = .Done
+    assert renders_clean(s)
+    s.screen = .TagSelect
+    assert renders_clean(s)
+    s.screen = .Error { message: "Could not reach the server: connection refused" }
+    assert renders_clean(s)
+}
+
+test "the missing-config screen tells how to configure" {
+    let s = App.start(.None)
+    assert s.screen == .MissingConfig && s.outbox.is_empty()
+}
+
+test "images show as placeholders, then pixels, then a chip on failure" {
+    let s = reviewing()
+    // Opening the deck queued both images of the current card.
+    assert s.images.lookup(H1) == .Some(.Loading) && s.images.lookup(H2) == .Some(.Loading)
+    let w = ui.Scene.open<Msg>(256, 960.0, 760.0)
+    let sh = ui.Window.headless(.Dark)
+    redraw(mut w, mut sh, s)
+    assert sh.core.gpu.error is .None
+    assert sh.core.fb.images.len() == 0
+    let .Some(ph) = w.rect_of(sheet_img("front", 0).child("placeholder")) else { assert false; return }
+    // 640x400 is capped at 340 pt tall (544x340); the 6 pt mat adds 14.
+    assert ph.w == 558.0 && ph.h == 354.0
+
+    s.image_ready(H1, ui.ImageId { raw: 7 }, 640, 400)
+    redraw(mut w, mut sh, s)
+    assert sh.core.gpu.error is .None
+    assert sh.core.fb.images.len() == 1 && sh.core.fb.images[0].image == 7
+    let .Some(pic) = w.rect_of(sheet_img("front", 0).child("frame").child("pixels")) else { assert false; return }
+    assert pic.w == 544.0 && pic.h == 340.0
+
+    s.apply(.ImageFailed { hash: H1, detail: "404" })
+    redraw(mut w, mut sh, s)
+    assert sh.core.gpu.error is .None && sh.core.fb.images.len() == 0
+    assert w.rect_of(sheet_img("front", 0).child("failed")) is .Some(_)
+    w.close()
+}
+
+test "back side shows the back image, front images only on the front" {
+    let s = reviewing()
+    s.image_ready(H1, ui.ImageId { raw: 3 }, 640, 400)
+    s.image_ready(H2, ui.ImageId { raw: 4 }, 420, 170)
+    s.screen = .Back
+    let w = ui.Scene.open<Msg>(256, 960.0, 760.0)
+    let sh = ui.Window.headless(.Dark)
+    redraw(mut w, mut sh, s)
+    assert sh.core.gpu.error is .None
+    assert sh.core.fb.images.len() == 1 && sh.core.fb.images[0].image == 4
+    assert w.rect_of(sheet_img("back", 0)) is .Some(_) && w.rect_of(sheet_img("front", 0)) is .None
+    w.close()
+}
+
+test "keys and buttons walk a whole review" {
+    let s = App.start(.Some(demo_config()))
+    assert s.outbox.len() == 1 && s.outbox[0] == .FetchTags { gen: 1 }
+    s.outbox.clear()
+    s.apply(.TagsLoaded { gen: s.gen, result: .Ok(["demo", "images"]) })
+    assert s.screen == .TagSelect
+    let w = ui.Scene.open<Msg>(256, 960.0, 760.0)
+    let sh = ui.Window.headless(.Dark)
+    redraw(mut w, mut sh, s)
+
+    // Down to "demo", Enter opens it.
+    w.input_with(mut s, .Key { key: .Down }, draw_app, on)
+    assert s.tag_cursor == 1
+    w.input_with(mut s, .Key { key: .Enter }, draw_app, on)
+    assert s.screen == .Loading { label: "Loading demo…" }
+    assert s.outbox[0] == .FetchDue { gen: 2, tag: "demo" }
+    // A late answer for the tag list is ignored; the deck answer is taken.
+    s.apply(.TagsLoaded { gen: 1, result: .Ok([]) })
+    assert s.tags.len() == 2
+    s.apply(.DueLoaded { gen: s.gen, result: .Ok(demo_due()) })
+    s.outbox.clear()
+    assert s.screen == .Front && s.deck.len() == 2
+    redraw(mut w, mut sh, s)
+
+    // Space flips, F flags (optimistically), clicking the flag button unflags.
+    w.input_with(mut s, .Key { key: .Space }, draw_app, on)
+    assert s.screen == .Back
+    redraw(mut w, mut sh, s)
+    w.input_with(mut s, .Key { key: .Char { ch: 'f' } }, draw_app, on)
+    assert s.deck[0].flagged && s.outbox[0] == .SetFlag { card_uuid: "demo-image", flagged: true }
+    redraw(mut w, mut sh, s)
+    w.input_with(mut s, .Activate { id: ui.key("root").child("topbar").child("flag") }, draw_app, on)
+    assert !s.deck[0].flagged
+    // A failed flag call reverts and shows a banner, staying on the card.
+    s.apply(.FlagFinished { card_uuid: "demo-image", err: .Some("nope (500)") })
+    assert s.deck[0].flagged && s.banner == .Some("Flag not saved: nope (500)") && s.screen == .Back
+    s.outbox.clear()
+    assert renders_clean(s)
+
+    // Left from Good selects Hard; 1 rates Again, which re-queues the card.
+    assert s.rating_cursor == 2
+    redraw(mut w, mut sh, s)
+    w.input_with(mut s, .Key { key: .Left }, draw_app, on)
+    assert s.rating_cursor == 1
+    w.input_with(mut s, .Key { key: .Char { ch: '1' } }, draw_app, on)
+    assert s.outbox[0] == .RateCard { card_uuid: "demo-image", rating: .Again }
+    assert s.screen == .Front && s.pos == 1 && s.deck.len() == 3 && s.deck[2].card_uuid == "demo-image"
+    assert s.reviewed == 1
+    s.outbox.clear()
+
+    // Second card: flip and confirm the default Good with Enter.
+    redraw(mut w, mut sh, s)
+    w.input_with(mut s, .Key { key: .Enter }, draw_app, on)
+    assert s.screen == .Back && s.rating_cursor == 2
+    redraw(mut w, mut sh, s)
+    w.input_with(mut s, .Key { key: .Enter }, draw_app, on)
+    assert s.outbox[0] == .RateCard { card_uuid: "demo-ssh", rating: .Good }
+    s.outbox.clear()
+
+    // The re-queued card comes back; clicking Good finishes the deck.
+    assert s.screen == .Front && s.current_card() is .Some(_)
+    redraw(mut w, mut sh, s)
+    w.input_with(mut s, .Key { key: .Space }, draw_app, on)
+    redraw(mut w, mut sh, s)
+    w.input_with(mut s, .Activate { id: ui.key("root").child("footer").child("rate-2") }, draw_app, on)
+    assert s.screen == .Done && s.reviewed == 3
+    assert s.outbox[0] == .RateCard { card_uuid: "demo-image", rating: .Good }
+
+    // Done: Enter goes back to the tag list without refetching it.
+    s.outbox.clear()
+    redraw(mut w, mut sh, s)
+    assert sh.core.gpu.error is .None
+    w.input_with(mut s, .Key { key: .Enter }, draw_app, on)
+    assert s.screen == .TagSelect && s.outbox.is_empty()
+    w.close()
+}
+
+test "errors offer retry and the way back to the tags" {
+    let s = App.start(.Some(demo_config()))
+    s.apply(.TagsLoaded { gen: s.gen, result: .Err(.Unauthorized) })
+    assert s.screen == .Error { message: ApiError.Unauthorized.message() }
+    s.outbox.clear()
+    let w = ui.Scene.open<Msg>(256, 960.0, 760.0)
+    let sh = ui.Window.headless(.Dark)
+    redraw(mut w, mut sh, s)
+    // Tags never loaded: R does nothing, Enter retries the tags.
+    w.input_with(mut s, .Key { key: .Char { ch: 'r' } }, draw_app, on)
+    assert s.outbox.is_empty()
+    w.input_with(mut s, .Key { key: .Enter }, draw_app, on)
+    assert s.outbox[0] == .FetchTags { gen: 2 }
+    s.apply(.TagsLoaded { gen: s.gen, result: .Ok(["demo"]) })
+    s.load_deck("demo")
+    s.apply(.DueLoaded { gen: s.gen, result: .Err(.Network { detail: "refused" }) })
+    s.outbox.clear()
+    redraw(mut w, mut sh, s)
+    w.input_with(mut s, .Key { key: .Space }, draw_app, on)
+    assert s.outbox[0] == .FetchDue { gen: 4, tag: "demo" }
+    s.apply(.DueLoaded { gen: s.gen, result: .Err(.Network { detail: "refused" }) })
+    redraw(mut w, mut sh, s)
+    w.input_with(mut s, .Key { key: .Backspace }, draw_app, on)
+    assert s.screen == .TagSelect
+    w.close()
+}
+
+test "only the current and next card's images stay on the GPU" {
+    let s = reviewing()
+    s.image_ready(H1, ui.ImageId { raw: 3 }, 640, 400)
+    s.image_ready(H2, ui.ImageId { raw: 4 }, 420, 170)
+    assert s.take_unneeded_images().is_empty()
+    s.screen = .Back
+    let _ = s.take_unneeded_images()
+    // Leaving the review releases everything.
+    s.screen = .TagSelect
+    let released = s.take_unneeded_images()
+    assert released.len() == 2 && s.images.len() == 0
+    assert s.wanted_hashes().is_empty()
+}
+
+test "the shell polls the network only while requests are in flight" {
+    let s = App.start(.Some(demo_config()))
+    assert !needs_net_poll(s)
+    s.in_flight_net = 1
+    assert needs_net_poll(s)
+    let sh = ui.app.Shell.new<Win, Msg>()
+    shell(s, mut sh)
+    assert sh.len() == 1
+}

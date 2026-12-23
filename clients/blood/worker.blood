@@ -1,0 +1,65 @@
+/// The background worker: every HTTP call and image decode happens here, so the UI thread only
+/// ever moves messages. The UI sends `NetReq`s and drains `NetEvent`s each turn.
+namespace calmcards_blood
+
+/// Work for the network worker. `gen` tags tag/deck loads so stale answers can be dropped.
+@derive(Eq, Show)
+pub enum NetReq {
+    FetchTags { gen: u64 }
+    FetchDue { gen: u64, tag: str }
+    RateCard { card_uuid: str, rating: Rating }
+    SetFlag { card_uuid: str, flagged: bool }
+    FetchImage { hash: str }
+    Shutdown
+}
+
+/// What the worker reports back.
+@derive(Eq, Show)
+pub enum NetEvent {
+    TagsLoaded { gen: u64, result: Result<Vec<str>, ApiError> }
+    DueLoaded { gen: u64, result: Result<DueResponse, ApiError> }
+    RateFinished { card_uuid: str, err: Option<str> }
+    FlagFinished { card_uuid: str, err: Option<str> }
+    ImageDecoded { hash: str, w: u32, h: u32, rgba: Vec<u8> }
+    ImageFailed { hash: str, detail: str }
+}
+
+priv fn err_text(move r: Result<(), ApiError>) -> Option<str> {
+    match move r {
+        .Ok(_) => .None
+        .Err(e) => .Some(e.message())
+    }
+}
+
+/// Runs one request; `.None` for `Shutdown`.
+pub fn handle_request(cfg: Config, move req: NetReq) -> Option<NetEvent> needs { http.Client } {
+    match move req {
+        .FetchTags { gen } => .Some(.TagsLoaded { gen, result: try fetch_tags(cfg) })
+        .FetchDue { gen, tag } => .Some(.DueLoaded { gen, result: try fetch_due(cfg, tag) })
+        .RateCard { card_uuid, rating } => {
+            let err = err_text(try rate_card(cfg, card_uuid, rating))
+            .Some(.RateFinished { card_uuid, err })
+        }
+        .SetFlag { card_uuid, flagged } => {
+            let err = err_text(try set_flag(cfg, card_uuid, flagged))
+            .Some(.FlagFinished { card_uuid, err })
+        }
+        .FetchImage { hash } => {
+            let fetched = try fetch_image(cfg, hash)
+            match move fetched {
+                .Ok(img) => .Some(.ImageDecoded { hash, w: img.w, h: img.h, rgba: move img.rgba })
+                .Err(e) => .Some(.ImageFailed { hash, detail: e.message() })
+            }
+        }
+        .Shutdown => .None
+    }
+}
+
+/// Serves `requests` until `Shutdown` or until the channel closes, posting results to `events`.
+pub fn run_worker(cfg: Config, requests: std.sync.Channel<NetReq>, events: std.sync.Channel<NetEvent>) needs { http.Client } {
+    loop {
+        let req = requests.recv() catch { std.sync.ChannelClosed { .. } => break }
+        let .Some(ev) = handle_request(cfg, move req) else { break }
+        if events.send(move ev) is .Err(_) { break }
+    }
+}

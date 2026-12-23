@@ -45,3 +45,7 @@ tests/js/.portfile
 clients/love2d/lovegame/config.txt
 clients/love2d/log.txt
 clients/love2d/conf/
+
+# Blood desktop client: package cache/store and the built binary
+clients/blood/.blood/
+clients/blood/calmcards-blood
