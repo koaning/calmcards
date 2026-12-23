@@ -11,7 +11,8 @@ PORT ?= 5000
 DEV_ENV = DATABASE_URL="sqlite:///$(CURDIR)/instance/dev.db" FLASK_SKIP_DOTENV=1 FLASK_DEBUG=1
 
 .PHONY: install serve-local reset-local test test-js test-e2e install-e2e lint \
-	build-css build-icons build-site serve-site deploy love love-demo love-demo-pair
+	build-css build-icons build-site serve-site deploy love love-demo love-demo-pair \
+	blood blood-demo test-blood
 
 install:
 	uv sync
@@ -78,3 +79,18 @@ love-demo:
 
 love-demo-pair:
 	@DEMO_PAIR=1 clients/love2d/run-demo.sh
+
+# Experimental Blood desktop client (clients/blood/README.md) against CALMCARDS_URL and
+# CALMCARDS_API_KEY. BLOOD_BIN and BLOOD_CC are detected when unset.
+blood:
+	@clients/blood/blood.sh run
+
+# Blood client against the same disposable mock server as love-demo (port 18082).
+blood-demo:
+	@clients/blood/run-demo.sh
+
+# Type check, headless tests (no window or GPU needed) and lint for the Blood client.
+test-blood:
+	@clients/blood/blood.sh check
+	@clients/blood/blood.sh test
+	@clients/blood/blood.sh lint

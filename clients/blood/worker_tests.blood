@@ -1,0 +1,33 @@
+namespace calmcards_blood
+
+test "the worker answers requests in order and stops on Shutdown" {
+    provide { std.sys.Host, std.tasks.Tasks = std.tasks.PoolTasks, http.Client.Stub(http.ClientStubConfig.empty()) } {
+        http.ClientStubCtrl.on_get("/api/v1/tags.json", 200, r#"{"tags": ["demo"]}"#)
+        http.ClientStubCtrl.on_get("/api/v1/review/due.json", 200, r#"{"cards": [{"card_uuid": "a"}], "due_total": 1}"#)
+        http.ClientStubCtrl.on_post("/api/v1/review/a.json", 200, "{}")
+        http.ClientStubCtrl.on_patch("/api/v1/cards/a.json", 500, r#"{"error": "nope"}"#)
+        let cfg = Config { base_url: "http://127.0.0.1:1", is_demo: true }
+        let requests = std.sync.Channel.new<NetReq>(0)
+        let events = std.sync.Channel.new<NetEvent>(0)
+        let _ = requests.send(.FetchTags { gen: 4 })
+        let _ = requests.send(.FetchDue { gen: 5, tag: "demo" })
+        let _ = requests.send(.RateCard { card_uuid: "a", rating: .Good })
+        let _ = requests.send(.SetFlag { card_uuid: "a", flagged: true })
+        let _ = requests.send(.FetchImage { hash: "nope" })
+        let _ = requests.send(.Shutdown)
+        scope {
+            let t = fork { run_worker(cfg, requests, events) }
+            let _ = std.tasks.Task.join(move t)
+        }
+        let got: Vec<NetEvent> = []
+        let _ = events.drain(mut got)
+        assert got.len() == 5
+        assert got[0] is .TagsLoaded { gen: 4, result: .Ok(_) }
+        assert got[1] is .DueLoaded { gen: 5, result: .Ok(_) }
+        assert got[2] == .RateFinished { card_uuid: "a", err: .None }
+        assert got[3] == .FlagFinished { card_uuid: "a", err: .Some("nope (500)") }
+        assert got[4] is .ImageFailed { .. }
+        std.sync.Channel.release(move requests)
+        std.sync.Channel.release(move events)
+    }
+}

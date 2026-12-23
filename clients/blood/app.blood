@@ -1,0 +1,299 @@
+/// The review session as a value: which screen shows, the deck, the image table, and the
+/// requests waiting for the worker. `update` is the only place it changes on input; `apply`
+/// folds in what the worker reports. Neither does I/O: requests go to `outbox`, which `main`
+/// hands to the worker.
+namespace calmcards_blood
+
+@derive(Eq, Show)
+pub enum Screen {
+    MissingConfig
+    Loading { label: str }
+    TagSelect
+    Front
+    Back
+    Done
+    Error { message: str }
+}
+
+/// One hosted image: downloading/decoding, on the GPU, or given up on.
+@derive(Eq, Show, Copy)
+pub enum ImageEntry {
+    Loading
+    Ready { id: ui.ImageId, w: u32, h: u32 }
+    Failed
+}
+
+@derive(Eq, Show, Copy)
+pub enum Msg {
+    /// The 30 ms wake while requests are in flight; the turn it causes drains `NetEvent`s.
+    PollNet
+    Quit
+    RefreshTags
+    CursorUp
+    CursorDown
+    PickTag { index: u64 }
+    OpenSelected
+    ShowAnswer
+    RatingLeft
+    RatingRight
+    Rate { rating: Rating }
+    ConfirmRating
+    ToggleFlag
+    BackToTags
+    CheckAgain
+    Retry
+    DismissBanner
+}
+
+pub struct App {
+    pub cfg: Option<Config> = .None
+    pub screen: Screen = .MissingConfig
+    pub tags: Vec<str> = []
+    pub tags_loaded: bool = false
+    /// 0 is "All due cards", `i + 1` is `tags[i]`.
+    pub tag_cursor: u64 = 0
+    pub active_tag: str = ""
+    pub deck: Vec<ReviewCard> = []
+    pub pos: u64 = 0
+    pub reviewed: u64 = 0
+    pub due_total: u64 = 0
+    pub new_total: u64 = 0
+    pub skipped_total: u64 = 0
+    /// 0..=3, Again to Easy; Good by default.
+    pub rating_cursor: u64 = 2
+    /// A failed rating/flag call, shown without leaving the review.
+    pub banner: Option<str> = .None
+    /// Bumped on every tag/deck load so late answers for an older one are dropped.
+    pub gen: u64 = 0
+    /// Whether Retry on the error screen reloads the deck (else the tags).
+    pub retry_due: bool = false
+    pub images: Map<str, ImageEntry> = Map.new()
+    pub outbox: Vec<NetReq> = []
+    pub in_flight_net: u64 = 0
+}
+
+/// A fresh session: tags loading when configured, else the missing-config screen.
+pub fn App.start(move cfg: Option<Config>) -> App {
+    let s = App { cfg: move cfg }
+    if s.cfg is .Some(c) {
+        s.active_tag = c.tags.clone()
+        s.load_tags()
+    }
+    s
+}
+
+pub fn App.is_configured(s: App) -> bool { s.cfg.is_some() }
+
+pub fn App.is_demo(s: App) -> bool {
+    match s.cfg {
+        .Some(c) => c.is_demo
+        .None => false
+    }
+}
+
+pub fn App.base_url(s: App) -> str {
+    match s.cfg {
+        .Some(c) => c.base_url.clone()
+        .None => ""
+    }
+}
+
+pub fn App.load_tags(mut s: App) {
+    s.gen += 1
+    s.retry_due = false
+    s.screen = .Loading { label: "Loading tags…" }
+    s.outbox.push(.FetchTags { gen: s.gen })
+}
+
+pub fn App.load_deck(mut s: App, tag: str) {
+    s.gen += 1
+    s.retry_due = true
+    s.active_tag = tag.clone()
+    s.screen = .Loading { label: if tag.is_empty() { "Loading due cards…" } else { "Loading $tag…" } }
+    s.outbox.push(.FetchDue { gen: s.gen, tag: tag.clone() })
+}
+
+/// The tag under the cursor (`""` for all due cards).
+pub fn App.selected_tag(s: App) -> str {
+    if s.tag_cursor == 0 || s.tag_cursor > s.tags.len() { "" } else { s.tags[s.tag_cursor - 1].clone() }
+}
+
+pub fn App.tag_rows(s: App) -> u64 { s.tags.len() + 1 }
+
+pub fn App.current_card(s: App) -> Option<ReviewCard> { s.deck.get_cloned(s.pos) }
+
+pub fn App.is_reviewing(s: App) -> bool { s.screen == .Front || s.screen == .Back }
+
+/// Hashes whose pixels the next frames need: the current card and the one after it.
+pub fn App.wanted_hashes(s: App) -> Vec<str> {
+    let out: Vec<str> = []
+    if !s.is_reviewing() { return out }
+    for i in s.pos..std.num.min(s.pos + 2, s.deck.len()) {
+        for img in s.deck[i].images {
+            if is_media_hash(img.hash) && !out.contains(img.hash) { out.push(img.hash.clone()) }
+        }
+    }
+    out
+}
+
+pub fn App.wants_image(s: App, hash: str) -> bool { s.wanted_hashes().contains(hash) }
+
+/// Queues downloads for wanted images not in the table yet.
+pub fn App.prefetch_images(mut s: App) {
+    for hash in s.wanted_hashes() {
+        if !s.images.contains(hash) {
+            s.images.insert(hash.clone(), .Loading)
+            s.outbox.push(.FetchImage { hash: hash.clone() })
+        }
+    }
+}
+
+/// Drops table entries no longer wanted and returns the GPU images to release.
+pub fn App.take_unneeded_images(mut s: App) -> Vec<ui.ImageId> {
+    let wanted = s.wanted_hashes()
+    let drop_keys: Vec<str> = []
+    for key in s.images.keys_view() {
+        if !wanted.contains(key) { drop_keys.push(key.clone()) }
+    }
+    let ids: Vec<ui.ImageId> = []
+    for key in drop_keys {
+        if s.images.remove(key) is .Some(.Ready { id, .. }) { ids.push(id) }
+    }
+    ids
+}
+
+/// Every GPU image in the table, emptying it (for shutdown).
+pub fn App.take_all_images(mut s: App) -> Vec<ui.ImageId> {
+    let ids: Vec<ui.ImageId> = []
+    for key in s.images.keys_view() {
+        if s.images.lookup(key) is .Some(.Ready { id, .. }) { ids.push(id) }
+    }
+    s.images = Map.new()
+    ids
+}
+
+/// Records an uploaded image.
+pub fn App.image_ready(mut s: App, hash: str, id: ui.ImageId, w: u32, h: u32) {
+    s.images.insert(hash.clone(), .Ready { id, w, h })
+}
+
+priv fn App.show_card(mut s: App) {
+    s.rating_cursor = 2
+    if s.pos >= s.deck.len() {
+        s.screen = .Done
+    } else {
+        s.screen = .Front
+        s.prefetch_images()
+    }
+}
+
+/// Folds one worker event into the session (images are uploaded by `main` first; see `image_ready`).
+pub fn App.apply(mut s: App, move ev: NetEvent) {
+    match move ev {
+        .TagsLoaded { gen, result } => {
+            if gen != s.gen { return }
+            match move result {
+                .Ok(tags) => {
+                    s.tags = move tags
+                    s.tags_loaded = true
+                    s.tag_cursor = 0
+                    for i in 0..s.tags.len() {
+                        if s.tags[i] == s.active_tag { s.tag_cursor = i + 1 }
+                    }
+                    s.screen = .TagSelect
+                }
+                .Err(e) => { s.screen = .Error { message: e.message() } }
+            }
+        }
+        .DueLoaded { gen, result } => {
+            if gen != s.gen { return }
+            match move result {
+                .Ok(due) => {
+                    s.deck = move due.cards
+                    s.due_total = due.due_total
+                    s.new_total = due.new_total
+                    s.skipped_total = due.skipped_total
+                    s.pos = 0
+                    s.reviewed = 0
+                    s.banner = .None
+                    s.show_card()
+                }
+                .Err(e) => { s.screen = .Error { message: e.message() } }
+            }
+        }
+        .RateFinished { card_uuid, err } => {
+            if err is .Some(m) { s.banner = .Some("Rating not saved: $m") }
+            let _ = card_uuid
+        }
+        .FlagFinished { card_uuid, err } => {
+            if err is .Some(m) {
+                // Undo the optimistic flip on every copy of the card in the deck.
+                for i in 0..s.deck.len() {
+                    if s.deck[i].card_uuid == card_uuid { s.deck[i].flagged = !s.deck[i].flagged }
+                }
+                s.banner = .Some("Flag not saved: $m")
+            }
+        }
+        .ImageDecoded { hash, .. } => {
+            // Only reached when `main` could not upload it (no window): treat as failed.
+            if s.images.contains(hash) { s.images.insert(hash.clone(), .Failed) }
+        }
+        .ImageFailed { hash, .. } => {
+            if s.images.contains(hash) { s.images.insert(hash.clone(), .Failed) }
+        }
+    }
+}
+
+priv fn App.rate(mut s: App, rating: Rating) {
+    let .Some(card) = s.current_card() else { return }
+    s.outbox.push(.RateCard { card_uuid: card.card_uuid.clone(), rating })
+    s.reviewed += 1
+    if rating == .Again { s.deck.push(move card) }
+    s.pos += 1
+    s.show_card()
+}
+
+priv fn App.toggle_flag(mut s: App) {
+    let .Some(card) = s.current_card() else { return }
+    let flagged = !card.flagged
+    for i in 0..s.deck.len() {
+        if s.deck[i].card_uuid == card.card_uuid { s.deck[i].flagged = flagged }
+    }
+    s.outbox.push(.SetFlag { card_uuid: card.card_uuid.clone(), flagged })
+}
+
+priv fn App.open_tag_list(mut s: App) {
+    if s.tags_loaded { s.screen = .TagSelect } else { s.load_tags() }
+}
+
+/// Handles one message. Keys reach here through `View.key` bindings declared per screen, so a
+/// message only arrives on the screens that offer it; the guards below keep stray ones harmless.
+pub fn update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .PollNet => {}
+        .Quit => cmds.quit()
+        .DismissBanner => { s.banner = .None }
+        .RefreshTags => { if s.is_configured() { s.load_tags() } }
+        .CursorUp => { if s.screen == .TagSelect && s.tag_cursor > 0 { s.tag_cursor -= 1 } }
+        .CursorDown => { if s.screen == .TagSelect && s.tag_cursor + 1 < s.tag_rows() { s.tag_cursor += 1 } }
+        .PickTag { index } => {
+            if s.screen == .TagSelect && index < s.tag_rows() {
+                s.tag_cursor = index
+                s.load_deck(s.selected_tag())
+            }
+        }
+        .OpenSelected => { if s.screen == .TagSelect { s.load_deck(s.selected_tag()) } }
+        .ShowAnswer => { if s.screen == .Front { s.screen = .Back } }
+        .RatingLeft => { if s.screen == .Back && s.rating_cursor > 0 { s.rating_cursor -= 1 } }
+        .RatingRight => { if s.screen == .Back && s.rating_cursor < 3 { s.rating_cursor += 1 } }
+        .Rate { rating } => { if s.screen == .Back { s.rate(rating) } }
+        .ConfirmRating => { if s.screen == .Back { s.rate(Rating.at(s.rating_cursor)) } }
+        .ToggleFlag => { if s.is_reviewing() { s.toggle_flag() } }
+        .BackToTags => { if s.is_configured() { s.open_tag_list() } }
+        .CheckAgain => { if s.is_configured() { s.load_deck(s.active_tag.clone()) } }
+        .Retry => {
+            if !s.is_configured() { return }
+            if s.retry_due { s.load_deck(s.active_tag.clone()) } else { s.load_tags() }
+        }
+    }
+}

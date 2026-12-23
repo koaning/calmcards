@@ -1,0 +1,55 @@
+namespace calmcards_blood
+
+fn span(text: str, bold: bool) -> TextSpan { TextSpan { text: text.clone(), bold } }
+
+test "parses paired bold markers" {
+    let spans = parse_bold("Which **planet** is this?")
+    assert spans.len() == 3
+    assert spans[0] == span("Which ", false)
+    assert spans[1] == span("planet", true)
+    assert spans[2] == span(" is this?", false)
+    let all = parse_bold("**Saturn**")
+    assert all.len() == 1 && all[0] == span("Saturn", true)
+}
+
+test "an unpaired marker stays literal and empty pairs vanish" {
+    let spans = parse_bold("2 ** 3 is eight")
+    assert spans.len() == 1 && spans[0] == span("2 ** 3 is eight", false)
+    let tail = parse_bold("**a** and **b")
+    assert tail.len() == 2 && tail[0] == span("a", true) && tail[1] == span(" and **b", false)
+    let empty = parse_bold("x****y")
+    assert empty.len() == 2 && empty[0] == span("x", false) && empty[1] == span("y", false)
+}
+
+test "nested markers pair left to right" {
+    let spans = parse_bold("**a **b** c**")
+    assert spans.len() == 3
+    assert spans[0] == span("a ", true) && spans[1] == span("b", false) && spans[2] == span(" c", true)
+}
+
+test "newlines split paragraphs and bold may span them" {
+    let paras = parse_paragraphs("one **two\nthree** four\n\nfive")
+    assert paras.len() == 4
+    assert paras[0].len() == 2 && paras[0][1] == span("two", true)
+    assert paras[1].len() == 2 && paras[1][0] == span("three", true) && paras[1][1] == span(" four", false)
+    assert paras[2].len() == 0
+    assert spans_text(paras[3].view_of()) == "five"
+}
+
+test "wraps words greedily and keeps runs of one weight together" {
+    let spans = parse_bold("aa **bb cc** dd")
+    let lines = wrap_spans(spans.view_of(), 50.0) { t, _b => t.len().to_f32() * 10.0 }
+    assert lines.len() == 2
+    assert lines[0].runs.len() == 2 && lines[0].runs[0] == span("aa ", false) && lines[0].runs[1] == span("bb", true)
+    assert lines[1].runs.len() == 2 && lines[1].runs[0] == span("cc", true) && lines[1].runs[1] == span(" dd", false)
+    let wide = wrap_spans(parse_bold("a verylongword b").view_of(), 30.0) { t, _b => t.len().to_f32() * 10.0 }
+    assert wide.len() == 3 && wide[1].runs[0].text == "verylongword"
+}
+
+test "image boxes keep their aspect ratio and never upscale" {
+    assert fit_image_size(640, 480, 320.0, 1000.0) == ui.Size { w: 320.0, h: 240.0 }
+    assert fit_image_size(640, 480, 1000.0, 240.0) == ui.Size { w: 320.0, h: 240.0 }
+    assert fit_image_size(100, 50, 600.0, 400.0) == ui.Size { w: 100.0, h: 50.0 }
+    assert fit_image_size(0, 0, 600.0, 400.0) == ui.Size { w: 160.0, h: 90.0 }
+    assert fit_image_size(0, 300, 80.0, 400.0) == ui.Size { w: 80.0, h: 45.0 }
+}

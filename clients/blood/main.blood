@@ -1,0 +1,110 @@
+/// Entry point: wires the host, the network worker and the window loop, and owns the GPU side
+/// of the image table (uploads when pixels arrive, releases when a card no longer needs them).
+namespace calmcards_blood
+
+@derive(Copy, Eq, Show)
+pub enum Win { Main }
+
+/// Declares the window, and the 30 ms network poll only while requests are in flight, so an
+/// idle review waits on input alone.
+pub fn shell(s: App, mut sh: ui.app.Shell<Win, Msg>) {
+    sh.window(.Main, "CalmCards", 960.0, 760.0)
+    if needs_net_poll(s) { sh.every("net-poll", std.time.millis(30), Msg.PollNet) }
+}
+
+pub fn needs_net_poll(s: App) -> bool { s.in_flight_net > 0 }
+
+pub fn draw_window(_w: Win, s: App, mut v: ui.View<Msg>) { draw_app(s, mut v) }
+
+/// Hands queued requests to the worker.
+pub fn flush_outbox(mut s: App, requests: std.sync.Channel<NetReq>) {
+    let queued = std.mem.take(mut s.outbox)
+    for req in move queued {
+        if requests.send(move req) is .Ok(_) { s.in_flight_net += 1 }
+    }
+}
+
+priv fn release_images(mut r: ui.app.Runner<Win, Msg>, ids: [ui.ImageId]) needs { ui.WindowHost } {
+    for id in ids {
+        let _ = r.with_window(.Main) { mut win => win.release_image(id) }
+    }
+}
+
+/// One loop turn's bookkeeping: fold in worker events (uploading decoded images), release
+/// textures the screen no longer needs, and pass new requests on. Returns whether `s` changed.
+pub fn pump(mut r: ui.app.Runner<Win, Msg>, mut s: App, requests: std.sync.Channel<NetReq>, events: std.sync.Channel<NetEvent>) -> bool needs { ui.WindowHost } {
+    let changed = false
+    loop {
+        let next = events.try_recv()
+        let .Ok(ev) = move next else { break }
+        changed = true
+        if s.in_flight_net > 0 { s.in_flight_net -= 1 }
+        match move ev {
+            .ImageDecoded { hash, w, h, rgba } => {
+                if s.wants_image(hash) {
+                    let id = ui.ImageId.none()
+                    let _ = r.with_window(.Main) { mut win => { id = win.upload_image(rgba.view_of(), w.to_u64(), h.to_u64()) } }
+                    if id.is_none() {
+                        s.apply(.ImageFailed { hash, detail: "upload failed" })
+                    } else {
+                        s.image_ready(hash, id, w, h)
+                    }
+                } else {
+                    let _ = s.images.remove(hash)
+                }
+            }
+            other => s.apply(move other)
+        }
+    }
+    let stale = s.take_unneeded_images()
+    if !stale.is_empty() { release_images(mut r, stale.view_of()) }
+    if !s.outbox.is_empty() {
+        changed = true
+        flush_outbox(mut s, requests)
+    }
+    changed
+}
+
+priv fn run_window(move app: App, requests: std.sync.Channel<NetReq>, events: std.sync.Channel<NetEvent>) -> u8 needs { ui.WindowHost } {
+    let s = move app
+    let r = ui.app.Runner.open<Win, Msg>()
+    defer r.close()
+    flush_outbox(mut s, requests)
+    let opened = false
+    while r.next(mut s, shell, draw_window, update) {
+        if r.is_open(.Main) { opened = true } else if !opened && r.has_open_error(.Main) { return 2 }
+        if pump(mut r, mut s, requests, events) { r.invalidate(.Main) }
+    }
+    let all = s.take_all_images()
+    release_images(mut r, all.view_of())
+    0
+}
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host
+        std.tasks.Tasks = std.tasks.PoolTasks
+        http.DnsLookup
+        http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true })
+        ui.WindowHost
+    } {
+        let cfg = config_from_env()
+        let worker_cfg = cfg.clone() ?? Config { base_url: "" }
+        if cfg is .Some(c) && is_https(c.base_url) {
+            std.sys.Stdio.eprintln("calmcards-blood: HTTPS goes through Blood's pre-alpha, unaudited pkg/tls; do not rely on it for production.")
+        }
+        let app = App.start(move cfg)
+        let requests = std.sync.Channel.new<NetReq>(0)
+        let events = std.sync.Channel.new<NetEvent>(0)
+        let code: u8 = 0
+        scope {
+            let worker = fork { run_worker(worker_cfg, requests, events) }
+            code = run_window(move app, requests, events)
+            let _ = requests.send(.Shutdown)
+            let _ = std.tasks.Task.join(move worker)
+        }
+        std.sync.Channel.release(move requests)
+        std.sync.Channel.release(move events)
+        code
+    }
+}
