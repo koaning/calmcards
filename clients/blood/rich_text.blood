@@ -1,0 +1,111 @@
+/// Card text with `**bold**` spans, laid out into lines of runs, and image box sizing.
+/// Mirrors `clients/love2d/lovegame/rich_text.lua`: only paired `**` count, a stray `**` stays
+/// literal, and `\n` starts a new paragraph.
+namespace calmcards_blood
+
+@derive(Eq, Show)
+pub struct TextSpan {
+    pub text: str
+    pub bold: bool
+}
+
+/// One laid-out line: runs of the same weight, left to right.
+@derive(Eq, Show, std.Default)
+pub struct TextLine {
+    pub runs: Vec<TextSpan> = []
+}
+
+/// `text` split into plain and bold spans (bold may cross a newline, as in the LÖVE client).
+pub fn parse_bold(text: str) -> Vec<TextSpan> {
+    let out: Vec<TextSpan> = []
+    let pos: u64 = 0
+    loop {
+        let open = text.find_from("**", pos) catch { NotFound => break }
+        let close = text.find_from("**", open + 2) catch { NotFound => break }
+        if open > pos { out.push(TextSpan { text: text[pos..open].clone(), bold: false }) }
+        if close > open + 2 { out.push(TextSpan { text: text[open + 2..close].clone(), bold: true }) }
+        pos = close + 2
+    }
+    if pos < text.len() { out.push(TextSpan { text: text[pos..text.len()].clone(), bold: false }) }
+    out
+}
+
+/// `text` as paragraphs (split on `\n`) of bold/plain spans; an empty line is an empty paragraph.
+pub fn parse_paragraphs(text: str) -> Vec<Vec<TextSpan>> {
+    let paras: Vec<Vec<TextSpan>> = []
+    let current: Vec<TextSpan> = []
+    for span in parse_bold(text) {
+        let pieces = span.text.split("\n")
+        for i in 0..pieces.len() {
+            if i > 0 { paras.push(std.mem.take(mut current)) }
+            if !pieces[i].is_empty() { current.push(TextSpan { text: pieces[i].clone(), bold: span.bold }) }
+        }
+    }
+    paras.push(move current)
+    paras
+}
+
+/// Plain text of `spans`, without the `**` markers.
+pub fn spans_text(spans: [TextSpan]) -> str {
+    let out = ""
+    for s in spans { out.push(s.text) }
+    out
+}
+
+priv fn push_run(mut line: TextLine, text: str, bold: bool) {
+    let n = line.runs.len()
+    if n > 0 && line.runs[n - 1].bold == bold {
+        line.runs[n - 1].text.push(text)
+    } else {
+        line.runs.push(TextSpan { text: text.clone(), bold })
+    }
+}
+
+/// Greedy word wrap of one paragraph to `max_w`, measuring each word with `measure(text, bold)`.
+/// A space is only placed once a word follows it on the same line; a word wider than the line
+/// gets a line of its own.
+pub fn wrap_spans(spans: [TextSpan], max_w: f32, measure: |str, bool| -> f32) -> Vec<TextLine> {
+    let lines: Vec<TextLine> = []
+    let line = TextLine {}
+    let line_w: f32 = 0.0
+    let pending_space = false
+    let pending_bold = false
+    for span in spans {
+        let words = span.text.split(" ")
+        for i in 0..words.len() {
+            if i > 0 {
+                pending_space = line.runs.len() > 0
+                pending_bold = span.bold
+            }
+            let word = words[i].clone()
+            if word.is_empty() { continue }
+            let word_w = measure(word, span.bold)
+            let space_w = if pending_space { measure(" ", pending_bold) } else { 0.0 }
+            if line.runs.len() > 0 && line_w + space_w + word_w > max_w {
+                lines.push(std.mem.take(mut line))
+                line_w = 0.0
+                pending_space = false
+            }
+            if pending_space {
+                push_run(mut line, " ", pending_bold)
+                line_w += space_w
+                pending_space = false
+            }
+            push_run(mut line, word, span.bold)
+            line_w += word_w
+        }
+    }
+    lines.push(move line)
+    lines
+}
+
+/// The box for an image `img_w` x `img_h` inside `max_w` x `max_h`: aspect ratio kept, never
+/// larger than the image itself; unknown dimensions get a 16:9 placeholder of 160 x 90.
+pub fn fit_image_size(img_w: u32, img_h: u32, max_w: f32, max_h: f32) -> ui.Size {
+    let w: f32 = if img_w == 0 || img_h == 0 { 160.0 } else { img_w.to_f32() }
+    let h: f32 = if img_w == 0 || img_h == 0 { 90.0 } else { img_h.to_f32() }
+    let scale: f32 = 1.0
+    if max_w > 0.0 && w * scale > max_w { scale = max_w / w }
+    if max_h > 0.0 && h * scale > max_h { scale = max_h / h }
+    ui.Size { w: std.f32.floor(w * scale), h: std.f32.floor(h * scale) }
+}

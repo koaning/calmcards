@@ -1,0 +1,48 @@
+namespace calmcards_blood
+
+priv const REAL_DUE: str = r#"{"cards": [{"card_uuid": "c1", "front": "What is **x**? ![](/media/aaaa)", "back": "y", "front_text": "What is **x**?", "back_text": "y", "images": [{"side": "front", "hash": "ab", "width": 640, "height": 480}, {"side": "back", "hash": "cd", "width": 10, "height": 20}], "needs_browser": false, "tags": ["maths", "algebra"], "flagged": true, "next_due_at": null, "last_rating": null}, {"card_uuid": "c2", "front": "$$x$$", "back": "", "front_text": "", "back_text": "", "images": [], "needs_browser": true, "tags": [], "flagged": false, "next_due_at": "2026-01-01T00:00:00+00:00", "last_rating": "Good"}], "due_total": 5, "new_total": 2, "skipped_total": 1}"#
+
+priv const DEMO_DUE: str = r#"{"cards": [{"card_uuid": "demo-image", "front_text": "Which **planet** is this?", "back_text": "**Saturn**", "images": [{"side": "front", "hash": "h1", "width": 320, "height": 200}], "tags": ["demo", "images"]}, {"card_uuid": "demo-ssh", "front_text": "Q", "back_text": "A", "tags": ["demo"], "flagged": true}], "due_total": 2, "new_total": 0}"#
+
+test "decodes a real due.json payload" {
+    let due = std.json.decode<DueResponse>(REAL_DUE) ?? DueResponse {}
+    assert due.cards.len() == 2
+    assert due.due_total == 5 && due.new_total == 2 && due.skipped_total == 1
+    let c = due.cards[0].clone()
+    assert c.card_uuid == "c1" && c.flagged && c.tags.len() == 2
+    assert c.images.len() == 2 && c.images[0].width == 640 && c.images[1].side == "back"
+    assert card_side_text(c, "front") == "What is **x**?"
+    assert card_side_images(c, "front").len() == 1
+    assert card_side_images(c, "back")[0].hash == "cd"
+    // An empty plain text falls back to the raw markdown.
+    assert card_side_text(due.cards[1].clone(), "front") == r"$$x$$"
+}
+
+test "decodes the demo server's minimal cards" {
+    let due = std.json.decode<DueResponse>(DEMO_DUE) ?? DueResponse {}
+    assert due.cards.len() == 2 && due.skipped_total == 0
+    let a = due.cards[0].clone()
+    assert a.front == "" && !a.flagged && !a.needs_browser
+    assert card_side_text(a, "front") == "Which **planet** is this?"
+    assert card_side_text(a, "back") == "**Saturn**"
+    assert card_side_images(a, "back").len() == 0
+    let b = due.cards[1].clone()
+    assert b.flagged && b.images.len() == 0
+}
+
+test "drops cards that need a browser" {
+    let due = std.json.decode<DueResponse>(REAL_DUE) ?? DueResponse {}
+    let kept = without_browser_cards(due.cards.view_of())
+    assert kept.len() == 1 && kept[0].card_uuid == "c1"
+}
+
+test "ratings and request bodies encode like the API wants" {
+    assert std.json.encode(review_request(.Good)) == r#"{"rating":"Good"}"#
+    assert std.json.encode(FlagRequest { flagged: true }) == r#"{"flagged":true}"#
+    assert Rating.Again.name() == "Again" && Rating.Easy.name() == "Easy"
+    assert Rating.at(0) == .Again && Rating.at(3) == .Easy
+    let tags = std.json.decode<TagsResponse>(r#"{"tags": ["a", "b c"]}"#) ?? TagsResponse {}
+    assert tags.tags.len() == 2 && tags.tags[1] == "b c"
+    let err = std.json.decode<ErrorBody>(r#"{"error": "Invalid API key"}"#) ?? ErrorBody {}
+    assert err.error == "Invalid API key"
+}

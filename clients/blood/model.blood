@@ -1,0 +1,109 @@
+/// The `/api/v1` JSON shapes the client reads and writes, and helpers over them.
+namespace calmcards_blood
+
+/// A hosted image on one side of a card; `width`/`height` are those of the device variant.
+@derive(Eq, Show, std.Json)
+pub struct CardImage {
+    pub side: str = ""
+    pub hash: str = ""
+    pub width: u32 = 0
+    pub height: u32 = 0
+}
+
+/// One card from `/api/v1/review/due.json`. Every field has a default so the demo server's
+/// smaller cards (no `front`/`back`, sometimes no `images`, `flagged` or `needs_browser`) decode too.
+@derive(Eq, Show, std.Json)
+pub struct ReviewCard {
+    pub card_uuid: str = ""
+    pub front: str = ""
+    pub back: str = ""
+    pub front_text: Option<str> = .None
+    pub back_text: Option<str> = .None
+    pub images: Vec<CardImage> = []
+    pub needs_browser: bool = false
+    pub tags: Vec<str> = []
+    pub flagged: bool = false
+}
+
+@derive(Eq, Show, std.Json)
+pub struct TagsResponse {
+    pub tags: Vec<str> = []
+}
+
+@derive(Eq, Show, std.Json)
+pub struct DueResponse {
+    pub cards: Vec<ReviewCard> = []
+    pub due_total: u64 = 0
+    pub new_total: u64 = 0
+    pub skipped_total: u64 = 0
+}
+
+/// An FSRS rating, as `POST /api/v1/review/<card_uuid>.json` names it.
+@derive(Eq, Show, Copy)
+pub enum Rating { Again, Hard, Good, Easy }
+
+pub fn Rating.name(r: Rating) -> str {
+    match r {
+        .Again => "Again"
+        .Hard => "Hard"
+        .Good => "Good"
+        .Easy => "Easy"
+    }
+}
+
+/// The ratings left to right, as the back of a card shows them.
+pub fn Rating.at(index: u64) -> Rating {
+    match index {
+        0 => .Again
+        1 => .Hard
+        3 => .Easy
+        _ => .Good
+    }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ReviewRequest {
+    pub rating: str
+}
+
+@derive(Eq, Show, Copy, std.Json)
+pub struct FlagRequest {
+    pub flagged: bool
+}
+
+/// An `{"error": "..."}` body.
+@derive(Eq, Show, std.Json)
+pub struct ErrorBody {
+    pub error: str = ""
+}
+
+pub fn review_request(r: Rating) -> ReviewRequest { ReviewRequest { rating: r.name() } }
+
+/// The text to show for `side` (`"front"` or `"back"`): the plain `*_text` when the server sent
+/// one, else the raw markdown.
+pub fn card_side_text(card: ReviewCard, side: str) -> str {
+    let (text, raw) = if side == "back" { (card.back_text.clone(), card.back.clone()) } else { (card.front_text.clone(), card.front.clone()) }
+    match text {
+        .Some(t) => if t.is_empty() { raw } else { t }
+        .None => raw
+    }
+}
+
+/// The hosted images on `side` of `card`, in order.
+pub fn card_side_images(card: ReviewCard, side: str) -> Vec<CardImage> {
+    let out: Vec<CardImage> = []
+    for img in card.images {
+        if img.side == side { out.push(img.clone()) }
+    }
+    out
+}
+
+/// `cards` without those the server says need a browser (`skip_browser=1` already drops them;
+/// this guards against servers that ignore it).
+pub fn without_browser_cards(cards: [ReviewCard]) -> Vec<ReviewCard> {
+    let out: Vec<ReviewCard> = []
+    for card in cards {
+        if !card.needs_browser { out.push(card.clone()) }
+    }
+    out
+}

@@ -226,8 +226,14 @@ class DemoHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        if self.path.startswith("/api/v1/review/due.json"):
-            cards = [card for card in CARDS if card["card_uuid"] not in self.reviewed]
+        if url.path == "/api/v1/review/due.json":
+            # Like the real server: comma-separated, case-insensitive, a card needs every tag.
+            wanted = {t.strip().lower() for t in ",".join(parse_qs(url.query).get("tags", [])).split(",") if t.strip()}
+            cards = [
+                card
+                for card in CARDS
+                if card["card_uuid"] not in self.reviewed and wanted <= {t.lower() for t in card["tags"]}
+            ]
             self.send_json(200, {"cards": cards, "due_total": len(cards), "new_total": 0})
             return
         self.send_json(404, {"error": "Not found"})

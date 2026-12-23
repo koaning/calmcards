@@ -1,0 +1,83 @@
+/// Configuration from the environment, plus the URL helpers the API client needs.
+namespace calmcards_blood
+
+pub const DEFAULT_LIMIT: u64 = 20
+pub const MAX_LIMIT: u64 = 200
+
+/// Where to review and how: either a real server (`CALMCARDS_URL`, optional API key) or the
+/// local demo API (`CALMCARDS_DEMO_URL`, no key).
+@derive(Eq, Show)
+pub struct Config {
+    pub base_url: str
+    pub api_key: Option<str> = .None
+    pub tags: str = ""
+    pub limit: u64 = DEFAULT_LIMIT
+    pub is_demo: bool = false
+}
+
+/// Reads the configuration, or `.None` when neither `CALMCARDS_DEMO_URL` nor `CALMCARDS_URL` is set.
+pub fn config_from_env() -> Option<Config> needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("CALMCARDS_DEMO_URL") is .Some(demo) {
+        return .Some(Config { base_url: strip_trailing_slash(demo.trim()), is_demo: true })
+    }
+    let .Some(raw_url) = std.sys.Env.var_non_empty("CALMCARDS_URL") else { return .None }
+    let base_url = strip_trailing_slash(raw_url.trim())
+    if base_url.is_empty() { return .None }
+    let api_key: Option<str> = match std.sys.Env.var_non_empty("CALMCARDS_API_KEY") {
+        .Some(k) => if k.trim().is_empty() { .None } else { .Some(k.trim()) }
+        .None => .None
+    }
+    let tags = std.sys.Env.var("CALMCARDS_TAGS") ?? ""
+    let limit = parse_limit(std.sys.Env.var("CALMCARDS_LIMIT") ?? "")
+    .Some(Config { base_url, api_key, tags: tags.trim(), limit })
+}
+
+/// `CALMCARDS_LIMIT` as a number in `1..=200`; anything unreadable is the default.
+pub fn parse_limit(raw: str) -> u64 {
+    let text = raw.trim()
+    if text.is_empty() { return DEFAULT_LIMIT }
+    let n = try { std.num.parse_u64(text)? } catch {
+        std.Malformed { .. } => return DEFAULT_LIMIT
+        std.Overflow { .. } => return MAX_LIMIT
+    }
+    std.num.clamp(n, 1, MAX_LIMIT)
+}
+
+/// `url` without its trailing slashes.
+pub fn strip_trailing_slash(url: str) -> str {
+    let end = url.len()
+    while end > 0 && url.byte(end - 1) == '/' { end -= 1 }
+    url[0..end].clone()
+}
+
+/// Whether `url` is HTTPS, which goes through Blood's unaudited `pkg/tls`.
+pub fn is_https(url: str) -> bool {
+    if url.len() < 8 { return false }
+    let want = "https://"
+    for i in 0..8 {
+        let b = url.byte(i)
+        let lower = if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+        if lower != want.byte(i) { return false }
+    }
+    true
+}
+
+priv const HEX_DIGITS: str = "0123456789ABCDEF"
+
+/// Percent-encodes everything but RFC 3986 unreserved characters, for query values and path segments.
+pub fn percent_encode(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let unreserved = (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+            || b == '-' || b == '.' || b == '_' || b == '~'
+        if unreserved {
+            out.push_byte(b)
+        } else {
+            out.push_byte('%')
+            out.push_byte(HEX_DIGITS.byte((b >> 4).to_u64()))
+            out.push_byte(HEX_DIGITS.byte((b & 15).to_u64()))
+        }
+    }
+    out.to_str() ?? ""
+}

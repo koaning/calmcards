@@ -1,0 +1,70 @@
+namespace calmcards_blood
+
+fn settings_env(pairs: [(str, str)]) -> std.sys.EnvMap {
+    std.sys.EnvMap.from(pairs) ?? std.sys.EnvMap.empty()
+}
+
+test "settings live in the per-user config directory" {
+    provide { std.sys.Env.Fixed(settings_env([("HOME", "/home/ada")])) } {
+        assert settings_path() == .Some("/home/ada/.config/calmcards/desktop.json")
+    }
+    provide { std.sys.Env.Fixed(settings_env([("HOME", "/home/ada"), ("XDG_CONFIG_HOME", "/cfg")])) } {
+        assert settings_path() == .Some("/cfg/calmcards/desktop.json")
+    }
+    provide { std.sys.Env.Fixed(settings_env([("HOME", "/home/ada"), ("CALMCARDS_BLOOD_SETTINGS", "/tmp/s.json")])) } {
+        assert settings_path() == .Some("/tmp/s.json")
+    }
+    provide { std.sys.Env.Fixed(settings_env([])) } {
+        assert settings_path() is .None
+    }
+}
+
+test "saved settings round-trip, and a missing or broken file reads as empty" {
+    provide { std.sys.MemFs } {
+        let path = "/home/ada/.config/calmcards/desktop.json"
+        assert load_settings(path) == SavedSettings {}
+        save_settings(path, SavedSettings { url: "https://cards.example", api_key: "rc_secret" })?
+        assert load_settings(path) == SavedSettings { url: "https://cards.example", api_key: "rc_secret" }
+        std.sys.Fs.write(path, b"not json")?
+        assert load_settings(path) == SavedSettings {}
+    }
+}
+
+test "the URL must be http(s) with a host" {
+    assert url_problem("") == .Some("Enter your CalmCards server URL.")
+    assert url_problem("cards.example") == .Some("The URL must start with http:// or https://.")
+    assert url_problem("https://") == .Some("The URL needs a host name.")
+    assert url_problem(" HTTPS://cards.example/ ") is .None
+    assert url_problem("http://127.0.0.1:5000") is .None
+}
+
+test "saved settings become a config; an empty key means none" {
+    let .Some(cfg) = config_from_settings(SavedSettings { url: "https://cards.example/", api_key: "  " }, "spanish", 50) else { assert false; return }
+    assert cfg.base_url == "https://cards.example" && cfg.api_key is .None && cfg.tags == "spanish" && cfg.limit == 50 && !cfg.is_demo
+    assert config_from_settings(SavedSettings { url: "nope" }, "", 20) is .None
+}
+
+test "the environment wins over saved settings" {
+    let saved = SavedSettings { url: "https://saved.example", api_key: "rc_saved" }
+    provide { std.sys.Env.Fixed(settings_env([("CALMCARDS_URL", "https://env.example")])) } {
+        let (cfg, source) = resolve_config(saved)
+        assert source == .Environment && cfg.map { move c => c.base_url } == .Some("https://env.example")
+    }
+    provide { std.sys.Env.Fixed(settings_env([("CALMCARDS_DEMO_URL", "http://127.0.0.1:18082")])) } {
+        let (_, source) = resolve_config(saved)
+        assert source == .Demo
+    }
+    provide { std.sys.Env.Fixed(settings_env([("CALMCARDS_LIMIT", "5")])) } {
+        let (cfg, source) = resolve_config(saved)
+        let .Some(c) = cfg else { assert false; return }
+        assert source == .Saved && c.api_key == .Some("rc_saved") && c.limit == 5
+        let (none, nothing) = resolve_config(SavedSettings {})
+        assert none is .None && nothing == .Nothing
+    }
+}
+
+test "a saved key shows as dots with its last four characters" {
+    assert masked_key("") == ""
+    assert masked_key("short") == "•••••"
+    assert masked_key("rc_0123456789abcd") == "•••••••••••••abcd"
+}
