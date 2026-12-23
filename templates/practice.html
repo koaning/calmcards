@@ -7,28 +7,69 @@
 {% set _ = get_flashed_messages() %}
 
 <script>
-  function practiceForm() {
-    const STORAGE_KEY = 'practicePrefs';
-    const DEFAULT_COUNT = {{ default_card_count }};
+  const PRACTICE_STORAGE_KEY = 'practicePrefs';
+  const PRACTICE_DEFAULT_COUNT = {{ default_card_count }};
+  const PRACTICE_MIN_COUNT = {{ min_card_count }};
+  const PRACTICE_MAX_COUNT = {{ max_card_count }};
+  const PRACTICE_TEXT_MODE_AVAILABLE = {{ 'true' if text_mode_available else 'false' }};
+  const PRACTICE_CARDS_DATA = {{ practice_cards_data|tojson }};
+  const PRACTICE_NOW_MS = Date.parse('{{ practice_now }}');
 
+  function clampPracticeCount(n) {
+    return Math.max(PRACTICE_MIN_COUNT, Math.min(PRACTICE_MAX_COUNT, Math.round(n)));
+  }
+
+  function readPracticePrefs() {
     let saved = {};
-    try { saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (e) {}
+    try { saved = JSON.parse(localStorage.getItem(PRACTICE_STORAGE_KEY) || '{}'); } catch (e) {}
+    if (!saved || typeof saved !== 'object') saved = {};
+    const selectedTags = Array.isArray(saved.selectedTags) ? saved.selectedTags : [];
+    const cardCount = clampPracticeCount(Number.isFinite(saved.cardCount) ? saved.cardCount : PRACTICE_DEFAULT_COUNT);
+    const textMode = PRACTICE_TEXT_MODE_AVAILABLE && saved.textMode === true;
+    const textModeActive = PRACTICE_TEXT_MODE_AVAILABLE && textMode;
+    const choiceAvailable = !textModeActive && selectedTags.length === 1;
+    const reverseCards = textModeActive ? false : (saved.reverseCards === true);
+    const multipleChoice = choiceAvailable ? (saved.multipleChoice === true) : false;
+    return {
+      hasSaved: Object.keys(saved).length > 0,
+      selectedTags,
+      cardCount,
+      reverseCards,
+      multipleChoice,
+      textMode,
+      textModeActive,
+      choiceAvailable,
+    };
+  }
 
-    const MIN_COUNT = {{ min_card_count }};
-    const MAX_COUNT = {{ max_card_count }};
+  function computePracticeRunCount(cards, nowMs, selectedTags, cardCount) {
+    const filtered = selectedTags.length === 0
+      ? cards
+      : cards.filter((card) => card.tags.some((tag) => selectedTags.includes(tag)));
+    let due = 0;
+    let fresh = 0;
+    for (const card of filtered) {
+      if (!card.next_due) fresh++;
+      else if (Date.parse(card.next_due) <= nowMs) due++;
+    }
+    const runDue = Math.min(due, cardCount);
+    const runNew = Math.min(fresh, Math.max(0, cardCount - runDue));
+    return runDue + runNew;
+  }
 
-    const clamp = (n) => Math.max(MIN_COUNT, Math.min(MAX_COUNT, Math.round(n)));
+  function practiceForm() {
+    const prefs = readPracticePrefs();
 
     return {
-      cards: {{ practice_cards_data|tojson }},
-      nowMs: Date.parse('{{ practice_now }}'),
-      selectedTags: Array.isArray(saved.selectedTags) ? saved.selectedTags : [],
-      cardCount: clamp(Number.isFinite(saved.cardCount) ? saved.cardCount : DEFAULT_COUNT),
-      reverseCards: saved.reverseCards === true,
-      multipleChoice: saved.multipleChoice === true,
+      cards: PRACTICE_CARDS_DATA,
+      nowMs: PRACTICE_NOW_MS,
+      selectedTags: prefs.selectedTags,
+      cardCount: prefs.cardCount,
+      reverseCards: prefs.reverseCards,
+      multipleChoice: prefs.multipleChoice,
       // Text mode only exists when the server has a judge configured.
-      textModeAvailable: {{ 'true' if text_mode_available else 'false' }},
-      textMode: saved.textMode === true,
+      textModeAvailable: PRACTICE_TEXT_MODE_AVAILABLE,
+      textMode: prefs.textMode,
       get textModeActive() {
         return this.textModeAvailable && this.textMode;
       },
@@ -61,14 +102,14 @@
         return this.runDueCount + this.runNewCount;
       },
       incCount() {
-        this.cardCount = Math.min(MAX_COUNT, this.cardCount + 1);
+        this.cardCount = Math.min(PRACTICE_MAX_COUNT, this.cardCount + 1);
       },
       decCount() {
-        this.cardCount = Math.max(MIN_COUNT, this.cardCount - 1);
+        this.cardCount = Math.max(PRACTICE_MIN_COUNT, this.cardCount - 1);
       },
       clampCount() {
         const n = Number(this.cardCount);
-        this.cardCount = Number.isFinite(n) ? clamp(n) : DEFAULT_COUNT;
+        this.cardCount = Number.isFinite(n) ? clampPracticeCount(n) : PRACTICE_DEFAULT_COUNT;
       },
       init() {
         if (!this.textModeAvailable) this.textMode = false;
@@ -94,7 +135,7 @@
       },
       _save() {
         try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          localStorage.setItem(PRACTICE_STORAGE_KEY, JSON.stringify({
             selectedTags: this.selectedTags,
             cardCount: this.cardCount,
             reverseCards: this.reverseCards,
@@ -111,7 +152,8 @@
   }
 </script>
 
-<div class="px-4 py-6 sm:py-12 w-full max-w-xl mx-auto flex flex-col gap-8"
+<div id="practice-form-root"
+     class="px-4 py-6 sm:py-12 w-full max-w-xl mx-auto flex flex-col gap-8"
      x-data="practiceForm()">
 
   <div class="text-center flex flex-col items-center gap-1">
@@ -140,13 +182,16 @@
             {% if quick_start_count == 0 %}disabled aria-disabled="true"{% endif %}
             :disabled="runCount === 0"
             :aria-disabled="(runCount === 0).toString()"
-            :class="runCount === 0 ? 'bg-zinc-200 text-zinc-500 cursor-not-allowed dark:bg-zinc-800 dark:text-zinc-500' : 'bg-green-600 text-white hover:bg-green-700 dark:bg-green-700 dark:hover:bg-green-600'"
+            :class="{
+              'bg-zinc-200 text-zinc-500 cursor-not-allowed dark:bg-zinc-800 dark:text-zinc-500': runCount === 0,
+              'bg-green-600 text-white hover:bg-green-700 dark:bg-green-700 dark:hover:bg-green-600': runCount !== 0
+            }"
             class="w-full inline-flex items-center justify-center gap-2 px-4 py-4 text-base font-semibold rounded-md shadow-sm {% if quick_start_count == 0 %}bg-zinc-200 text-zinc-500 cursor-not-allowed dark:bg-zinc-800 dark:text-zinc-500{% else %}bg-green-600 text-white hover:bg-green-700 dark:bg-green-700 dark:hover:bg-green-600{% endif %}">
       {{ icon('practice', '5') }} Start flashcards
     </button>
 
-    <label class="-mt-1 flex items-start gap-3 rounded-md border border-zinc-950/10 dark:border-white/10 px-3 py-2.5"
-           :class="textModeActive ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'"
+    <label class="-mt-1 flex items-start gap-3 rounded-md border border-zinc-950/10 dark:border-white/10 px-3 py-2.5 cursor-pointer"
+           :class="{ 'cursor-not-allowed opacity-60': textModeActive, 'cursor-pointer': !textModeActive }"
            data-testid="reverse-cards-option">
       <input type="checkbox" x-model="reverseCards"
              :disabled="textModeActive"
@@ -161,10 +206,11 @@
       </span>
     </label>
 
-    <label class="-mt-3 flex items-start gap-3 rounded-md border border-zinc-950/10 dark:border-white/10 px-3 py-2.5"
-           :class="choiceAvailable ? 'cursor-pointer' : 'cursor-not-allowed opacity-60'"
+    <label class="-mt-3 flex items-start gap-3 rounded-md border border-zinc-950/10 dark:border-white/10 px-3 py-2.5 cursor-not-allowed opacity-60"
+           :class="{ 'cursor-pointer': choiceAvailable, 'cursor-not-allowed opacity-60': !choiceAvailable }"
            data-testid="multiple-choice-option">
       <input type="checkbox" x-model="multipleChoice"
+             disabled aria-disabled="true"
              :disabled="!choiceAvailable"
              :aria-disabled="(!choiceAvailable).toString()"
              class="mt-0.5 size-4 rounded border-zinc-400 text-green-600 focus:ring-green-500 disabled:cursor-not-allowed dark:border-zinc-600 dark:bg-zinc-900">
@@ -201,6 +247,7 @@
                 class="px-2.5 py-1 text-base leading-none text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 border-r border-zinc-900/20 dark:border-white/15 disabled:opacity-40 disabled:cursor-not-allowed">&minus;</button>
         <input id="card_count_input"
                type="number"
+               value="{{ default_card_count }}"
                x-model.number="cardCount"
                @change="clampCount()"
                @blur="clampCount()"
@@ -282,5 +329,90 @@
   </form>
 
 </div>
+
+<script>
+  (function () {
+    const prefs = readPracticePrefs();
+    if (!prefs.hasSaved) return;
+    const root = document.getElementById('practice-form-root');
+    if (!root) return;
+
+    const runCount = computePracticeRunCount(
+      PRACTICE_CARDS_DATA,
+      PRACTICE_NOW_MS,
+      prefs.selectedTags,
+      prefs.cardCount,
+    );
+
+    const runCountEl = root.querySelector('[x-text="runCount"]');
+    if (runCountEl) runCountEl.textContent = String(runCount);
+
+    const startBtn = root.querySelector('button[type="submit"]');
+    if (startBtn) {
+      const empty = runCount === 0;
+      startBtn.disabled = empty;
+      startBtn.setAttribute('aria-disabled', String(empty));
+      for (const cls of ['bg-zinc-200', 'text-zinc-500', 'cursor-not-allowed', 'dark:bg-zinc-800', 'dark:text-zinc-500']) {
+        startBtn.classList.toggle(cls, empty);
+      }
+      for (const cls of ['bg-green-600', 'text-white', 'hover:bg-green-700', 'dark:bg-green-700', 'dark:hover:bg-green-600']) {
+        startBtn.classList.toggle(cls, !empty);
+      }
+    }
+
+    const countInput = document.getElementById('card_count_input');
+    if (countInput) countInput.value = String(prefs.cardCount);
+    const decBtn = root.querySelector('button[aria-label="Decrease"]');
+    if (decBtn) decBtn.disabled = prefs.cardCount <= PRACTICE_MIN_COUNT;
+    const incBtn = root.querySelector('button[aria-label="Increase"]');
+    if (incBtn) incBtn.disabled = prefs.cardCount >= PRACTICE_MAX_COUNT;
+
+    const revLabel = root.querySelector('[data-testid="reverse-cards-option"]');
+    if (revLabel) {
+      const cb = revLabel.querySelector('input[type="checkbox"]');
+      if (cb) {
+        cb.checked = prefs.reverseCards;
+        cb.disabled = prefs.textModeActive;
+        cb.setAttribute('aria-disabled', String(prefs.textModeActive));
+      }
+      revLabel.classList.toggle('cursor-not-allowed', prefs.textModeActive);
+      revLabel.classList.toggle('opacity-60', prefs.textModeActive);
+      revLabel.classList.toggle('cursor-pointer', !prefs.textModeActive);
+      const hint = revLabel.querySelector('[x-text]');
+      if (hint) {
+        hint.textContent = prefs.textModeActive
+          ? 'Off while typing your answers.'
+          : 'Some cards show the answer side first.';
+      }
+    }
+
+    const choiceLabel = root.querySelector('[data-testid="multiple-choice-option"]');
+    if (choiceLabel) {
+      const cb = choiceLabel.querySelector('input[type="checkbox"]');
+      if (cb) {
+        cb.checked = prefs.multipleChoice;
+        cb.disabled = !prefs.choiceAvailable;
+        cb.setAttribute('aria-disabled', String(!prefs.choiceAvailable));
+      }
+      choiceLabel.classList.toggle('cursor-pointer', prefs.choiceAvailable);
+      choiceLabel.classList.toggle('cursor-not-allowed', !prefs.choiceAvailable);
+      choiceLabel.classList.toggle('opacity-60', !prefs.choiceAvailable);
+      const hint = choiceLabel.querySelector('[x-text]');
+      if (hint) {
+        hint.textContent = prefs.textModeActive
+          ? 'Off while typing your answers.'
+          : (prefs.choiceAvailable
+            ? 'Some cards ask you to pick the answer from four options in this tag.'
+            : 'Pick exactly one tag to use multiple choice.');
+      }
+    }
+
+    const textLabel = root.querySelector('[data-testid="text-mode-option"]');
+    if (textLabel) {
+      const cb = textLabel.querySelector('input[type="checkbox"]');
+      if (cb) cb.checked = prefs.textMode;
+    }
+  })();
+</script>
 
 {% endblock %}

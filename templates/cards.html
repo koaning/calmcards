@@ -3,11 +3,11 @@
 {% block title %}My Cards{% endblock %}
 {% block card_assets %}
 {% include "partials/card_renderer_head.html" %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/card-content.css') }}">
 <script defer src="{{ url_for('static', filename='js/image-drop.js') }}"></script>
 {% endblock %}
 {% block content %}
-{# After base.html's <style>, as in practice: see card-content.css. #}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/card-content.css') }}">
+<script id="initial-cards-data" type="application/json">{{ initial_cards_json | safe }}</script>
 
 {# Consume flash messages silently — we show our own inline notifications #}
 {% set _ = get_flashed_messages() %}
@@ -24,20 +24,30 @@
       {{ icon('plus', '4') }} Add
     </button>
     <button @click="toggleFlaggedFilter()"
-      :class="flaggedOnly ? 'bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 border-orange-300 dark:border-orange-700' : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200 border-zinc-950/10 dark:border-white/10'"
-      class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md hover:bg-zinc-200 dark:hover:bg-zinc-600 border">
+      :class="{
+        'bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 border-orange-300 dark:border-orange-700': flaggedOnly,
+        'bg-zinc-100 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200 border-zinc-950/10 dark:border-white/10': !flaggedOnly
+      }"
+      class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-600 border border-zinc-950/10 dark:border-white/10">
       &#9873; Flagged
     </button>
     <a href="{{ url_for('card.upload_cards') }}" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-600 border border-zinc-950/10 dark:border-white/10">
       {{ icon('upload', '4') }} Upload
     </a>
     <!-- Card font style switcher -->
+    {% set init_serif = (current_user.card_style|default('sans')) == 'serif' %}
     <div class="hidden sm:inline-flex items-center gap-0.5 ml-auto border border-zinc-950/10 dark:border-white/10 rounded-md overflow-hidden">
-      <button @click="setCardStyle('sans')" class="px-2.5 py-1.5 text-xs font-medium transition-colors"
-        :class="cardStyle === 'sans' ? 'bg-zinc-800 text-white dark:bg-zinc-200 dark:text-zinc-900' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-600'"
+      <button @click="setCardStyle('sans')" class="px-2.5 py-1.5 text-xs font-medium transition-colors {{ 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-600' if init_serif else 'bg-zinc-800 text-white dark:bg-zinc-200 dark:text-zinc-900' }}"
+        :class="{
+          'bg-zinc-800 text-white dark:bg-zinc-200 dark:text-zinc-900': cardStyle === 'sans',
+          'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-600': cardStyle !== 'sans'
+        }"
         title="Sans-serif font">Aa</button>
-      <button @click="setCardStyle('serif')" class="px-2.5 py-1.5 text-xs transition-colors" style="font-family: 'Merriweather', serif;"
-        :class="cardStyle === 'serif' ? 'bg-zinc-800 text-white dark:bg-zinc-200 dark:text-zinc-900' : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-600'"
+      <button @click="setCardStyle('serif')" class="px-2.5 py-1.5 text-xs transition-colors {{ 'bg-zinc-800 text-white dark:bg-zinc-200 dark:text-zinc-900' if init_serif else 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-600' }}" style="font-family: 'Merriweather', serif;"
+        :class="{
+          'bg-zinc-800 text-white dark:bg-zinc-200 dark:text-zinc-900': cardStyle === 'serif',
+          'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-600': cardStyle !== 'serif'
+        }"
         title="Merriweather font">Aa</button>
     </div>
   </div>
@@ -48,7 +58,7 @@
   </div>
 
   <!-- Card deck -->
-  <div class="flex flex-col items-center justify-center w-full">
+  <div class="flex flex-col items-center justify-center w-full cards-deck-slot">
 
     <!-- Loading state (first load only) -->
     <template x-if="isLoading && !hasFetched">
@@ -502,8 +512,14 @@ function applySharedCardViewBehavior(state, options = {}) {
 
 <script>
 function cardDeck() {
+  let initialData = null;
+  const initialEl = typeof document !== 'undefined' ? document.getElementById('initial-cards-data') : null;
+  if (initialEl) {
+    try { initialData = JSON.parse(initialEl.textContent || ''); } catch (e) { initialData = null; }
+  }
+  const hasInitialData = initialData !== null;
   const state = {
-    cards: [],
+    cards: hasInitialData ? (initialData.cards || []) : [],
     currentIndex: 0,
     flipped: false,
     editing: false,
@@ -518,19 +534,20 @@ function cardDeck() {
     newTagsDraft: '',
     createPreviewEnabled: true,
     searchQuery: '',
-    isLoading: true,
-    hasFetched: false,
+    isLoading: !hasInitialData,
+    hasFetched: hasInitialData,
     saveStatus: '',
-    totalCards: 0,
-    dueCount: 0,
-    currentPage: 1,
-    hasMore: false,
+    totalCards: hasInitialData ? (initialData.total || 0) : 0,
+    dueCount: hasInitialData ? (initialData.due_count || 0) : 0,
+    currentPage: hasInitialData ? (initialData.page || 1) : 1,
+    hasMore: hasInitialData ? !!initialData.has_more : false,
     loadingMore: false,
+    _bootstrapped: hasInitialData,
 
     flaggedOnly: false,
     cardStyle: '{{ current_user.card_style|default("sans") }}',
 
-    allTags: [],
+    allTags: hasInitialData ? (initialData.tags || []) : [],
     showTagDropdown: false,
     tagPartial: '',
     tagIndex: 0,
@@ -551,8 +568,14 @@ function cardDeck() {
 
     async init() {
       this.initCreatePreviewPreference();
-      await Promise.all([this.fetchCards(), this.loadAllTags()]);
       const params = new URLSearchParams(window.location.search);
+      if (this._bootstrapped) {
+        this.searchQuery = params.get('search') || '';
+        this.flaggedOnly = params.get('flagged') === '1';
+        this.renderCurrent();
+      } else {
+        await Promise.all([this.fetchCards(), this.loadAllTags()]);
+      }
       if (params.get('create') === '1') {
         this.startCreate();
       }
@@ -919,8 +942,14 @@ function cardDeck() {
 
 <script>
 function cardTable() {
+  let initialData = null;
+  const initialEl = typeof document !== 'undefined' ? document.getElementById('initial-cards-data') : null;
+  if (initialEl) {
+    try { initialData = JSON.parse(initialEl.textContent || ''); } catch (e) { initialData = null; }
+  }
+  const hasInitialData = initialData !== null;
   const state = {
-    cards: [],
+    cards: hasInitialData ? (initialData.cards || []) : [],
     highlightIndex: 0,
     editingId: null,
     creating: false,
@@ -934,22 +963,23 @@ function cardTable() {
     newTagsDraft: '',
     createPreviewEnabled: true,
     searchQuery: '',
-    isLoading: true,
-    hasFetched: false,
+    isLoading: !hasInitialData,
+    hasFetched: hasInitialData,
     saveStatus: '',
-    totalCards: 0,
-    currentPage: 1,
-    perPage: 15,
+    totalCards: hasInitialData ? (initialData.total || 0) : 0,
+    currentPage: hasInitialData ? (initialData.page || 1) : 1,
+    perPage: hasInitialData ? (initialData.per_page || 15) : 15,
     flaggedOnly: false,
     sortBy: 'id',
     sortOrder: 'asc',
+    _bootstrapped: hasInitialData,
 
     selected: {},
     selectionAnchor: null,
     bulkTagOpen: false,
     bulkTagInput: '',
 
-    allTags: [],
+    allTags: hasInitialData ? (initialData.tags || []) : [],
     showTagDropdown: false,
     tagPartial: '',
     tagIndex: 0,
@@ -1055,12 +1085,20 @@ function cardTable() {
       this.initCreatePreviewPreference();
       // Read initial state from URL
       const params = new URLSearchParams(window.location.search);
-      this.currentPage = parseInt(params.get('page') || '1', 10);
+      const rawPage = parseInt(params.get('page') || '1', 10);
+      this.currentPage = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
       this.searchQuery = params.get('search') || '';
       this.flaggedOnly = params.get('flagged') === '1';
       this.sortBy = params.get('sort_by') || 'id';
       this.sortOrder = params.get('sort_order') || 'asc';
-      await Promise.all([this.fetchCards(), this.loadAllTags()]);
+      if (this._bootstrapped) {
+        if (this.highlightIndex >= this.cards.length) {
+          this.highlightIndex = Math.max(0, this.cards.length - 1);
+        }
+        this.syncUrl();
+      } else {
+        await Promise.all([this.fetchCards(), this.loadAllTags()]);
+      }
     },
 
     syncUrl() {

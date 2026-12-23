@@ -2,6 +2,7 @@
 {% block title %}Practice{% endblock %}
 {% block card_assets %}
 {% include "partials/card_renderer_head.html" %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/card-content.css') }}">
 <script defer src="{{ url_for('static', filename='js/image-drop.js') }}"></script>
 {% endblock %}
 
@@ -954,8 +955,6 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
 </script>
 
 <style>
-  [x-cloak] { display: none !important; }
-
   /* ---- Stacked review deck ----
      Animation params come from these custom-property fallbacks; they MUST match
      the `P` constants in the script above. */
@@ -1181,5 +1180,4 @@ function practiceSession(sessionToken, csrfToken, practiceDirection = 'forward',
   }
 
 </style>
-<link rel="stylesheet" href="{{ url_for('static', filename='css/card-content.css') }}">
 {% endblock %}

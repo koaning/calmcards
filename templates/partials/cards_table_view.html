@@ -22,8 +22,11 @@
       {{ icon('plus', '4') }} Add
     </button>
     <button @click="toggleFlaggedFilter()"
-      :class="flaggedOnly ? 'bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 border-orange-300 dark:border-orange-700' : 'bg-zinc-100 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200 border-zinc-950/10 dark:border-white/10'"
-      class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md hover:bg-zinc-200 dark:hover:bg-zinc-600 border">
+      :class="{
+        'bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 border-orange-300 dark:border-orange-700': flaggedOnly,
+        'bg-zinc-100 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200 border-zinc-950/10 dark:border-white/10': !flaggedOnly
+      }"
+      class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-600 border border-zinc-950/10 dark:border-white/10">
       &#9873; Flagged
     </button>
     <a href="{{ url_for('card.upload_cards') }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-md bg-zinc-100 text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-600 border border-zinc-950/10 dark:border-white/10">

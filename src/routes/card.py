@@ -3,7 +3,6 @@ import io
 import json
 import uuid
 from collections import Counter
-from datetime import UTC
 
 from flask import (
     Blueprint,
@@ -16,12 +15,12 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
-from sqlalchemy import bindparam, delete, or_, select, text
+from sqlalchemy import bindparam, delete, select, text
 from sqlalchemy.orm import selectinload
 
-from src.content.markdown import preprocess_markdown
 from src.extensions import db
 from src.models import Card, Review, ReviewMode, Tag
+from src.routes.card_query import non_orphan_tags, query_dashboard_cards
 from src.sanitize import sanitize_card_content
 
 card_bp = Blueprint('card', __name__, url_prefix='/cards')
@@ -112,113 +111,30 @@ def view_cards():
     view_mode = request.args.get('view', 'deck')
     if view_mode != 'table':
         view_mode = 'deck'
-    default_per_page = 15 if view_mode == 'table' else 10
-    page = request.args.get('page', 1, type=int)
-    per_page = request.args.get('per_page', default_per_page, type=int)
-    sort_by = request.args.get('sort_by', 'id')
-    sort_order = request.args.get('sort_order', 'asc')
-    status_filter = request.args.get('status', 'all')
-    search_query = request.args.get('search', '')
-    tags_param = request.args.get('tags', '')
 
-    # Start building the query
-    query = Card.query.options(selectinload(Card.tags)).filter_by(user_id=current_user.id)
-
-    # Apply tag filtering
-    tag_names = _parse_tags_input(tags_param)
-    if tag_names:
-        query = query.filter(Card.tags.any(Tag.name.in_(tag_names)))
-
-    # Apply search if provided
-    if search_query:
-        query = query.filter(or_(
-            Card.front.ilike(f'%{search_query}%'),
-            Card.back.ilike(f'%{search_query}%')
-        ))
-
-    # Apply status filter
-    if status_filter != 'all':
-        if status_filter == 'no_reviews':
-            query = query.filter(Card.last_rating.is_(None))
-        else:
-            query = query.filter(Card.last_rating == status_filter)
-
-    # Apply sorting
-    if sort_by == 'next_due':
-        if sort_order == 'asc':
-            query = query.order_by(Card.next_due.is_(None), Card.next_due.asc())
-        else:
-            query = query.order_by(Card.next_due.is_(None).desc(), Card.next_due.desc())
-    elif sort_by == 'last_reviewed':
-        if sort_order == 'asc':
-            query = query.order_by(Card.last_reviewed.is_(None), Card.last_reviewed.asc())
-        else:
-            query = query.order_by(Card.last_reviewed.is_(None).desc(), Card.last_reviewed.desc())
+    if view_mode == 'table':
+        cards_payload = query_dashboard_cards(
+            current_user.id,
+            default_per_page=15,
+            default_sort_by='id',
+            default_sort_order='asc',
+        )
     else:
-        query = query.order_by(Card.id.asc()) if sort_order == 'asc' else query.order_by(Card.id.desc())
+        cards_payload = query_dashboard_cards(
+            current_user.id,
+            default_per_page=50,
+            default_sort_by='id',
+            default_sort_order='desc',
+        )
 
-    # Paginate the results
-    pagination = query.paginate(page=page, per_page=per_page, error_out=False)
-    cards = pagination.items
-
-    card_statuses = []
-    for card in cards:
-        card_display = {
-            'id': card.id,
-            'front': preprocess_markdown(card.front),
-            'back': preprocess_markdown(card.back),
-            'user_id': card.user_id,
-            'tags': [t.name for t in card.tags]
-        }
-
-        last_rating = card.last_rating
-        next_due = card.next_due
-        last_reviewed = card.last_reviewed
-
-        if next_due:
-            if next_due.tzinfo is None:
-                next_due = next_due.replace(tzinfo=UTC)
-            due_str = next_due.isoformat()
-        else:
-            due_str = None
-
-        if last_reviewed:
-            if last_reviewed.tzinfo is None:
-                last_reviewed = last_reviewed.replace(tzinfo=UTC)
-            last_reviewed_str = last_reviewed.isoformat()
-        else:
-            last_reviewed_str = None
-
-        card_statuses.append({
-            'card': card_display,
-            'last_rating': last_rating,
-            'due_str': due_str,
-            'last_reviewed_str': last_reviewed_str
-        })
-
-    status_options = ['all', 'no_reviews', 'Again', 'Hard', 'Good', 'Easy']
-
-    total_card_count = Card.query.filter_by(user_id=current_user.id).count()
-
-    # Get all tags for the user (for the filter UI)
-    all_tags = Tag.query.filter_by(user_id=current_user.id).order_by(Tag.name).all()
+    tags = [t.name for t in non_orphan_tags(current_user.id)]
+    # Escape `</` so `</script>` inside a card can never break the inline JSON tag.
+    initial_cards_json = json.dumps({**cards_payload, 'tags': tags}).replace('</', '<\\/')
 
     return render_template(
         'cards.html',
         view_mode=view_mode,
-        card_statuses=card_statuses,
-        pagination=pagination,
-        current_page=page,
-        per_page=per_page,
-        sort_by=sort_by,
-        sort_order=sort_order,
-        status_filter=status_filter,
-        search_query=search_query,
-        status_options=status_options,
-        total_card_count=total_card_count,
-        all_tags=all_tags,
-        active_tags=tag_names,
-        tags_param=tags_param
+        initial_cards_json=initial_cards_json,
     )
 
 

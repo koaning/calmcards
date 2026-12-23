@@ -1,8 +1,8 @@
 /* How card content looks when studying. Shared by the practice screen, Cards
    View and the docs' card previews, so the docs show exactly what a learner
    will see.
-   Link it after base.html's <style> (i.e. from the page body) so these rules
-   win over its generic .markdown-body ones, as they do in practice. */
+   Link it inside {% block card_assets %} (after base.html's <style>) so these
+   rules win over its generic .markdown-body ones without body-link FOUC. */
 
 /* Text size of a flashcard face. */
 .card-text { font-size: 1.125rem; }
